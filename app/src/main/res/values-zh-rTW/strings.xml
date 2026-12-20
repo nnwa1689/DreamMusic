@@ -44,6 +44,41 @@
     <string name="tab_playlists">播放清單</string>
     <string name="tab_library">資料庫</string>
     <string name="tab_now_playing">正在播放</string>
+    <string name="tab_settings">設定</string>
+
+    <!-- Settings & Sync -->
+    <string name="settings_title">設定</string>
+    <string name="settings_subtitle">管理歌單同步、介面語言與帳號</string>
+    <string name="settings_resync_desc">從 Apple Music 重新抓取最近播放、播放清單、藝人、專輯與歌曲</string>
+    <string name="settings_resync_last_synced">上次同步時間：%1$s</string>
+    <string name="settings_resync_syncing">正在從 Apple Music 同步歌單與資料庫…</string>
+    <string name="toast_resync_done">同步完成：%1$d 個播放清單、%2$d 張專輯</string>
+    <string name="settings_language_desc">目前語系：%1$s</string>
+    <string name="settings_webview_desc">切換至 Apple Music 完整網頁版介面</string>
+    <string name="settings_logout_desc">清除已登入的 Apple ID Cookie 與本機資料</string>
+    <string name="settings_exit_desc">停止背景播放服務並完全關閉 DreamMusic</string>
+    <string name="settings_about">關於 DreamMusic</string>
+    <string name="settings_about_desc">版本資訊、使用技術、發想與開發人員、GitHub 與版權聲明</string>
+    <string name="language_picker_subtitle">切換後立即生效，且不會中斷背景音樂播放</string>
+
+    <!-- About Screen -->
+    <string name="about_title">關於 DreamMusic</string>
+    <string name="about_tagline">專為 Android TV / Google TV 打造、參考 Apple TV 設計語言的 Apple Music 用戶端</string>
+    <string name="about_section_credits">發想與開發</string>
+    <string name="about_concept_label">專案發想與規劃</string>
+    <string name="about_dev_label">程式開發</string>
+    <string name="about_version_label">目前版本</string>
+    <string name="about_package_label">套件名稱</string>
+    <string name="about_section_tech">使用技術</string>
+    <string name="about_tech_ui">Kotlin 2.2 • Jetpack Compose (Material 3) • Coil</string>
+    <string name="about_tech_net">OkHttp • Kotlin Coroutines • Apple Music REST API</string>
+    <string name="about_tech_media">AndroidX Media • Widevine DRM • MusicKit JS</string>
+    <string name="about_tech_font">內嵌字體：源泉圓體台灣版 GenSenRounded2TW (SIL OFL 1.1)</string>
+    <string name="about_section_project">開源專案與版權資訊</string>
+    <string name="about_github_label">GitHub 專案位址</string>
+    <string name="about_license_label">開源授權</string>
+    <string name="about_copyright">© 2026 teddream.tw．依 MIT 授權條款開源發佈。</string>
+    <string name="about_disclaimer">DreamMusic 為個人與學習導向之非官方獨立開源專案，與 Apple Inc. 無任何關聯、合作或授權關係。</string>
 
     <!-- Sidebar Actions -->
     <string name="sidebar_more">更多功能</string>
@@ -122,4 +157,17 @@
     <string name="unknown_artist">未知藝人</string>
     <string name="unknown_song">未知歌曲</string>
     <string name="untitled">未命名</string>
+
+    <!-- Favorite & Add to Playlist -->
+    <string name="btn_favorite">喜好項目</string>
+    <string name="btn_favorited">已加入喜好</string>
+    <string name="btn_add_to_playlist">加入播放清單</string>
+    <string name="playlist_picker_title">加入播放清單</string>
+    <string name="playlist_picker_subtitle">選擇要加入「%1$s」的播放清單</string>
+    <string name="playlist_picker_empty">資料庫中尚無可編輯的播放清單</string>
+    <string name="toast_added_to_playlist">已加入「%1$s」</string>
+    <string name="toast_add_to_playlist_failed">加入播放清單失敗</string>
+    <string name="toast_favorited">已加入喜好項目</string>
+    <string name="toast_unfavorited">已取消喜好項目</string>
+    <string name="toast_favorite_failed">更新喜好項目失敗</string>
 </resources>

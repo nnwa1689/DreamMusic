@@ -59,6 +59,9 @@ class BackgroundWebView @JvmOverloads constructor(
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = DESKTOP_USER_AGENT
             cacheMode = WebSettings.LOAD_DEFAULT
+            // In Native TV mode, block hidden web page images to save 100+ MB of WebView renderer RAM
+            blockNetworkImage = true
+            loadsImagesAutomatically = false
         }
 
         // Apple ID sign-in and MusicKit require third-party cookies across apple.com subdomains

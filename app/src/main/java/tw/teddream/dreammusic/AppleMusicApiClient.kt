@@ -4,8 +4,10 @@ import android.util.Log
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
@@ -25,7 +27,8 @@ data class MediaCardItem(
     val rawType: String, // e.g. "library-playlists", "playlists", "library-albums", "albums"
     val title: String,
     val subtitle: String,
-    val artworkUrl: String
+    val artworkUrl: String,
+    val canEdit: Boolean = false
 )
 
 data class TrackItem(
@@ -103,6 +106,199 @@ class AppleMusicApiClient {
                 null
             }
         }
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    private suspend fun executeWrite(
+        method: String,
+        path: String,
+        jsonBody: String?,
+        creds: AuthCredentials,
+        baseUrl: String = BASE_URL
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            if (creds.developerToken.isBlank() || creds.musicUserToken.isBlank()) return@withContext false
+            val body = jsonBody?.toRequestBody(jsonMediaType)
+            val requestBuilder = Request.Builder()
+                .url("$baseUrl$path")
+                .header("Authorization", "Bearer ${creds.developerToken}")
+                .header("Music-User-Token", creds.musicUserToken)
+                .header("Media-User-Token", creds.musicUserToken)
+                .header("Origin", "https://music.apple.com")
+                .header("Referer", "https://music.apple.com/")
+                .header("Accept", "application/json")
+                .method(method, body)
+
+            try {
+                httpClient.newCall(requestBuilder.build()).execute().use { resp ->
+                    val respText = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        Log.w(TAG, "$method $baseUrl$path failed: HTTP ${resp.code} ${respText.take(200)}")
+                        return@withContext false
+                    }
+                    true
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "$method $baseUrl$path error", e)
+                false
+            }
+        }
+
+    suspend fun addTrackToPlaylist(
+        playlistId: String,
+        trackId: String,
+        creds: AuthCredentials
+    ): Boolean {
+        if (playlistId.isBlank() || trackId.isBlank()) return false
+        val itemType = if (trackId.startsWith("i.")) "library-songs" else "songs"
+        val payload = JSONObject().apply {
+            put(
+                "data",
+                JSONArray().put(
+                    JSONObject().apply {
+                        put("id", trackId)
+                        put("type", itemType)
+                    }
+                )
+            )
+        }.toString()
+        val path = "/v1/me/library/playlists/$playlistId/tracks"
+        return executeWrite("POST", path, payload, creds, BASE_URL) ||
+            executeWrite("POST", path, payload, creds, AMP_BASE_URL)
+    }
+
+    suspend fun getSongFavoriteStatus(
+        songId: String,
+        title: String = "",
+        artist: String = "",
+        creds: AuthCredentials
+    ): Boolean {
+        if (creds.musicUserToken.isBlank()) return false
+        if (songId.isNotBlank()) {
+            val primaryRes = if (songId.startsWith("i.")) "library-songs" else "songs"
+            if (checkSingleRating(primaryRes, songId, creds)) return true
+            // If library song ID didn't match, resolve catalog ID via search and check catalog rating too
+            if (songId.startsWith("i.") && title.isNotBlank()) {
+                val catId = findCatalogSongId(title, artist, creds)
+                if (catId.isNotBlank() && checkSingleRating("songs", catId, creds)) return true
+            }
+        } else if (title.isNotBlank()) {
+            val catId = findCatalogSongId(title, artist, creds)
+            if (catId.isNotBlank() && checkSingleRating("songs", catId, creds)) return true
+        }
+        return false
+    }
+
+    private suspend fun checkSingleRating(
+        resource: String,
+        id: String,
+        creds: AuthCredentials
+    ): Boolean {
+        val path = "/v1/me/ratings/$resource/$id"
+        val json = getJson(path, creds, BASE_URL) ?: getJson(path, creds, AMP_BASE_URL) ?: return false
+        val data = json.optJSONArray("data") ?: return false
+        if (data.length() == 0) return false
+        val value = data.optJSONObject(0)?.optJSONObject("attributes")?.optInt("value", 0) ?: 0
+        return value == 1
+    }
+
+    private suspend fun findCatalogSongId(
+        title: String,
+        artist: String,
+        creds: AuthCredentials
+    ): String {
+        val query = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+        if (query.isBlank()) return ""
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        val json = getJson("/v1/catalog/${creds.storefront}/search?term=$encoded&types=songs&limit=1", creds)
+            ?: return ""
+        return json.optJSONObject("results")
+            ?.optJSONObject("songs")
+            ?.optJSONArray("data")
+            ?.optJSONObject(0)
+            ?.optString("id")
+            .orEmpty()
+    }
+
+    /**
+     * Batch-fetches Apple Music favorite (rating == 1) status for a list of tracks
+     * using both catalog song IDs and library song IDs.
+     * Returns a set of matching IDs (both track.playId and track.id for favorited tracks).
+     */
+    suspend fun getSongsFavoriteStatuses(
+        tracks: List<TrackItem>,
+        creds: AuthCredentials
+    ): Set<String> {
+        if (tracks.isEmpty() || creds.musicUserToken.isBlank()) return emptySet()
+
+        val catalogIds = linkedSetOf<String>()
+        val libraryIds = linkedSetOf<String>()
+        for (t in tracks) {
+            if (t.playId.isNotBlank()) {
+                if (t.playId.startsWith("i.")) libraryIds.add(t.playId) else catalogIds.add(t.playId)
+            }
+            if (t.id.isNotBlank()) {
+                if (t.id.startsWith("i.")) libraryIds.add(t.id) else catalogIds.add(t.id)
+            }
+        }
+
+        val favRawIds = mutableSetOf<String>()
+
+        suspend fun queryBatch(resource: String, ids: List<String>) {
+            for (chunk in ids.chunked(50)) {
+                if (chunk.isEmpty()) continue
+                val joined = chunk.joinToString(",")
+                val path = "/v1/me/ratings/$resource?ids=$joined"
+                val json = getJson(path, creds, BASE_URL) ?: getJson(path, creds, AMP_BASE_URL) ?: continue
+                val data = json.optJSONArray("data") ?: continue
+                for (i in 0 until data.length()) {
+                    val obj = data.optJSONObject(i) ?: continue
+                    val value = obj.optJSONObject("attributes")?.optInt("value", 0) ?: 0
+                    if (value == 1) {
+                        val ratedId = obj.optString("id")
+                        if (ratedId.isNotBlank()) favRawIds.add(ratedId)
+                    }
+                }
+            }
+        }
+
+        if (catalogIds.isNotEmpty()) queryBatch("songs", catalogIds.toList())
+        if (libraryIds.isNotEmpty()) queryBatch("library-songs", libraryIds.toList())
+
+        if (favRawIds.isEmpty()) return emptySet()
+
+        // Map back so both track.id and track.playId are recognized as favorited in UI
+        val result = mutableSetOf<String>()
+        result.addAll(favRawIds)
+        for (t in tracks) {
+            if (favRawIds.contains(t.id) || favRawIds.contains(t.playId)) {
+                if (t.id.isNotBlank()) result.add(t.id)
+                if (t.playId.isNotBlank()) result.add(t.playId)
+            }
+        }
+        return result
+    }
+
+    suspend fun setSongFavorite(
+        songId: String,
+        favorite: Boolean,
+        creds: AuthCredentials
+    ): Boolean {
+        if (songId.isBlank()) return false
+        val resource = if (songId.startsWith("i.")) "library-songs" else "songs"
+        val path = "/v1/me/ratings/$resource/$songId"
+        return if (favorite) {
+            val payload = JSONObject().apply {
+                put("type", "rating")
+                put("attributes", JSONObject().apply { put("value", 1) })
+            }.toString()
+            executeWrite("PUT", path, payload, creds, BASE_URL) ||
+                executeWrite("PUT", path, payload, creds, AMP_BASE_URL)
+        } else {
+            executeWrite("DELETE", path, null, creds, BASE_URL) ||
+                executeWrite("DELETE", path, null, creds, AMP_BASE_URL)
+        }
+    }
 
     suspend fun getLibraryPlaylists(creds: AuthCredentials): List<MediaCardItem> {
         val json = getJson("/v1/me/library/playlists?limit=50", creds) ?: return emptyList()
@@ -374,7 +570,7 @@ class AppleMusicApiClient {
                 catalogObj != null -> catalogObj.optString("id")
                 else -> ""
             }
-            val artworkUrl = resolveArtwork(attrs.optJSONObject("artwork"), 400)
+            val artworkUrl = resolveArtwork(attrs.optJSONObject("artwork"), 300)
                 .ifBlank {
                     resolveArtwork(catalogObj?.optJSONObject("attributes")?.optJSONObject("artwork"), 400)
                 }
@@ -411,7 +607,8 @@ class AppleMusicApiClient {
             val subtitle = attrs.optString("artistName")
                 .ifBlank { attrs.optString("curatorName") }
                 .ifBlank { attrs.optJSONObject("description")?.optString("short").orEmpty() }
-            val artworkUrl = resolveArtwork(attrs.optJSONObject("artwork"), 400)
+            val artworkUrl = resolveArtwork(attrs.optJSONObject("artwork"), 300)
+            val canEdit = attrs.optBoolean("canEdit", false)
 
             list.add(
                 MediaCardItem(
@@ -420,7 +617,8 @@ class AppleMusicApiClient {
                     rawType = rawType,
                     title = title,
                     subtitle = subtitle,
-                    artworkUrl = artworkUrl
+                    artworkUrl = artworkUrl,
+                    canEdit = canEdit
                 )
             )
         }
@@ -446,7 +644,7 @@ class AppleMusicApiClient {
                     title = attrs.optString("name").ifBlank { "Unknown Song" },
                     artist = attrs.optString("artistName").ifBlank { "Unknown Artist" },
                     album = attrs.optString("albumName"),
-                    artworkUrl = resolveArtwork(attrs.optJSONObject("artwork"), 300),
+                    artworkUrl = resolveArtwork(attrs.optJSONObject("artwork"), 160),
                     durationMs = attrs.optLong("durationInMillis", 0L)
                 )
             )

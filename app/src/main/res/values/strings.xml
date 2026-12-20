@@ -44,6 +44,41 @@
     <string name="tab_playlists">Playlists</string>
     <string name="tab_library">Library</string>
     <string name="tab_now_playing">Now Playing</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Settings & Sync -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Manage library sync, language, and account</string>
+    <string name="settings_resync_desc">Refresh recently played, playlists, artists, albums, and songs from Apple Music</string>
+    <string name="settings_resync_last_synced">Last synced at %1$s</string>
+    <string name="settings_resync_syncing">Syncing library from Apple Music…</string>
+    <string name="toast_resync_done">Synced: %1$d playlists, %2$d albums</string>
+    <string name="settings_language_desc">Current: %1$s</string>
+    <string name="settings_webview_desc">Open the full Apple Music web player</string>
+    <string name="settings_logout_desc">Clear saved Apple ID cookies and local session data</string>
+    <string name="settings_exit_desc">Stop background playback service and close DreamMusic</string>
+    <string name="settings_about">About DreamMusic</string>
+    <string name="settings_about_desc">Version, tech stack, credits, GitHub &amp; copyright</string>
+    <string name="language_picker_subtitle">Changes apply immediately without stopping playback</string>
+
+    <!-- About Screen -->
+    <string name="about_title">About DreamMusic</string>
+    <string name="about_tagline">An Apple TV-inspired Apple Music client for Android TV / Google TV</string>
+    <string name="about_section_credits">Concept &amp; Development</string>
+    <string name="about_concept_label">Concept &amp; Direction</string>
+    <string name="about_dev_label">Development</string>
+    <string name="about_version_label">Version</string>
+    <string name="about_package_label">Package ID</string>
+    <string name="about_section_tech">Tech Stack</string>
+    <string name="about_tech_ui">Kotlin 2.2 • Jetpack Compose (Material 3) • Coil</string>
+    <string name="about_tech_net">OkHttp • Kotlin Coroutines • Apple Music REST API</string>
+    <string name="about_tech_media">AndroidX Media • Widevine DRM • MusicKit JS</string>
+    <string name="about_tech_font">Typography: GenSenRounded2TW (SIL OFL 1.1)</string>
+    <string name="about_section_project">Open Source &amp; Copyright</string>
+    <string name="about_github_label">GitHub Repository</string>
+    <string name="about_license_label">License</string>
+    <string name="about_copyright">© 2026 teddream.tw. Released under the MIT License.</string>
+    <string name="about_disclaimer">DreamMusic is an unofficial, independent open-source project for personal and educational use. It is not affiliated with, endorsed by, or sponsored by Apple Inc.</string>
 
     <!-- Sidebar Actions -->
     <string name="sidebar_more">More</string>
@@ -122,4 +157,17 @@
     <string name="unknown_artist">Unknown Artist</string>
     <string name="unknown_song">Unknown Song</string>
     <string name="untitled">Untitled</string>
+
+    <!-- Favorite & Add to Playlist -->
+    <string name="btn_favorite">Favorite</string>
+    <string name="btn_favorited">Favorited</string>
+    <string name="btn_add_to_playlist">Add to Playlist</string>
+    <string name="playlist_picker_title">Add to Playlist</string>
+    <string name="playlist_picker_subtitle">Choose a playlist for "%1$s"</string>
+    <string name="playlist_picker_empty">No editable playlists found in your library</string>
+    <string name="toast_added_to_playlist">Added to "%1$s"</string>
+    <string name="toast_add_to_playlist_failed">Failed to add to playlist</string>
+    <string name="toast_favorited">Added to Favorites</string>
+    <string name="toast_unfavorited">Removed from Favorites</string>
+    <string name="toast_favorite_failed">Failed to update Favorites</string>
 </resources>

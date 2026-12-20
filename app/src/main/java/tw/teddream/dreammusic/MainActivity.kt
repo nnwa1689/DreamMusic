@@ -27,6 +27,10 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 
 /**
  * Main Android TV container Activity supporting both:
@@ -120,6 +124,25 @@ class MainActivity : AppCompatActivity() {
         // Always launch into Native TV Mode so users never get stuck in WebView on restart
         isNativeMode = true
 
+        // Configure lightweight Coil ImageLoader (RGB_565 + 10% memory cache) for 2GB RAM TV boxes
+        Coil.setImageLoader(
+            ImageLoader.Builder(applicationContext)
+                .allowRgb565(true)
+                .memoryCache {
+                    MemoryCache.Builder(applicationContext)
+                        .maxSizePercent(0.10)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(cacheDir.resolve("image_cache"))
+                        .maxSizeBytes(40L * 1024 * 1024)
+                        .build()
+                }
+                .respectCacheHeaders(false)
+                .build()
+        )
+
         requestNotificationPermissionIfNeeded()
 
         val serviceIntent = Intent(this, PlaybackService::class.java)
@@ -192,7 +215,8 @@ class MainActivity : AppCompatActivity() {
                         attemptNativeTapSignIn(retriesLeft = 8)
                     }
                 },
-                onOpenLanguageDialog = { showLanguageDialog() },
+                currentLanguageTag = AppCompatDelegate.getApplicationLocales().toLanguageTags(),
+                onSelectLanguage = { tag -> applyLanguageTag(tag) },
                 onLogout = {
                     waitingForWebLogin = false
                     service.logout()
@@ -249,6 +273,10 @@ class MainActivity : AppCompatActivity() {
             attachedWebView?.clearFocus()
             attachedWebView?.isFocusable = false
             attachedWebView?.isFocusableInTouchMode = false
+            attachedWebView?.settings?.apply {
+                blockNetworkImage = true
+                loadsImagesAutomatically = false
+            }
             // Keep WebView at full size (alpha=0) so Chromium never locks a zoomed-in 1px viewport
             webViewContainer.alpha = 0f
             webViewContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -263,6 +291,10 @@ class MainActivity : AppCompatActivity() {
             nativeComposeView.visibility = View.GONE
             webViewContainer.alpha = 1f
             webViewContainer.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+            attachedWebView?.settings?.apply {
+                blockNetworkImage = false
+                loadsImagesAutomatically = true
+            }
             attachedWebView?.isFocusable = true
             attachedWebView?.isFocusableInTouchMode = true
             attachedWebView?.post {
@@ -600,6 +632,15 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun applyLanguageTag(tag: String) {
+        val locales = if (tag.isBlank()) {
+            LocaleListCompat.getEmptyLocaleList()
+        } else {
+            LocaleListCompat.forLanguageTags(tag)
+        }
+        AppCompatDelegate.setApplicationLocales(locales)
+    }
+
     private fun showLanguageDialog() {
         val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
         val checkedIndex = when {
@@ -615,13 +656,13 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.language_title)
             .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
-                val locales = when (which) {
-                    1 -> LocaleListCompat.forLanguageTags("zh-TW")
-                    2 -> LocaleListCompat.forLanguageTags("en")
-                    else -> LocaleListCompat.getEmptyLocaleList()
-                }
                 dialog.dismiss()
-                AppCompatDelegate.setApplicationLocales(locales)
+                val tag = when (which) {
+                    1 -> "zh-TW"
+                    2 -> "en"
+                    else -> ""
+                }
+                applyLanguageTag(tag)
             }
             .setNegativeButton(R.string.cancel, null)
             .show()

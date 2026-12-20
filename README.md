@@ -28,6 +28,11 @@ An unofficial, Apple TV-inspired **Apple Music** client built for **Android TV /
 - **Full Library & Synced Playlists**
   - Syncs your Apple Music playlists, recently played items, library artists, library albums, and songs directly via Apple Music REST API.
   - Dedicated **Artist Pages** (all catalog albums + top songs), **Complete Album** lookup from library albums, **Full Albums Grid**, and catalog **Search**.
+  - **1-Click Favorite & Add to Playlist**: Toggle Apple Music Favorites (with batch status sync across all lists and Now Playing) and add any track to your editable playlists via a frosted-glass TV picker.
+- **Settings, About & Multi-Language UI**
+  - Dedicated **Settings** screen (animated **Resync Library** with last-synced timestamp, custom Apple TV-style frosted-glass **Language** picker for `System Default` / `繁體中文` / `English`, **WebView Mode**, **Sign Out**, **Stop & Exit**, and **About DreamMusic**), keeping the sidebar clean with only navigation tabs and collapse toggle.
+- **2GB RAM TV Box Memory Optimization**
+  - Disables hidden WebView image loading in Native mode (`blockNetworkImage`), uses `RGB_565` with a 10% Coil memory cache cap, and renders a crisp `720×720` blurred album backdrop for smooth performance on 2GB RAM Google TV boxes.
 - **Time-Synced Lyrics (TTML)**
   - Borderless floating lyrics over a deepened blurred album backdrop with `0.85s` lead-time highlighting, smooth auto-scroll, and click-to-seek on any lyric line.
   - 1-click lyrics shortcut in the bottom mini-player bar; press **Back** to dismiss lyrics cleanly.

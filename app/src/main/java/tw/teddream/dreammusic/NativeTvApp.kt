@@ -1,5 +1,6 @@
 package tw.teddream.dreammusic
 
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -38,13 +39,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
@@ -54,8 +58,11 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Warning
@@ -137,7 +144,8 @@ enum class TvTab(@StringRes val labelRes: Int, val icon: ImageVector) {
     HOME(R.string.tab_home, Icons.Filled.Home),
     PLAYLISTS(R.string.tab_playlists, Icons.AutoMirrored.Filled.QueueMusic),
     LIBRARY(R.string.tab_library, Icons.Filled.LibraryMusic),
-    NOW_PLAYING(R.string.tab_now_playing, Icons.Filled.MusicNote)
+    NOW_PLAYING(R.string.tab_now_playing, Icons.Filled.MusicNote),
+    SETTINGS(R.string.tab_settings, Icons.Filled.Settings)
 }
 
 @Composable
@@ -155,7 +163,8 @@ fun NativeTvApp(
     onSeekTo: (Double) -> Unit,
     onRefreshCredentials: () -> Unit,
     onSwitchToWebView: () -> Unit,
-    onOpenLanguageDialog: () -> Unit,
+    currentLanguageTag: String,
+    onSelectLanguage: (String) -> Unit,
     onLogout: () -> Unit,
     onExitApp: () -> Unit,
     onRegisterBackHandler: ((() -> Boolean)?) -> Unit
@@ -173,6 +182,10 @@ fun NativeTvApp(
     val sidebarFocusRequester = remember { FocusRequester() }
 
     var isLoadingData by remember { mutableStateOf(false) }
+    var isResyncing by remember { mutableStateOf(false) }
+    var lastSyncedTime by remember { mutableStateOf<String?>(null) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var showAboutScreen by remember { mutableStateOf(false) }
     var recentlyPlayed by remember { mutableStateOf<List<MediaCardItem>>(emptyList()) }
     var playlists by remember { mutableStateOf<List<MediaCardItem>>(emptyList()) }
     var libraryArtists by remember { mutableStateOf<List<ArtistItem>>(emptyList()) }
@@ -197,6 +210,107 @@ fun NativeTvApp(
     var pendingPlayId by remember { mutableStateOf<String?>(null) }
     var pendingPlayLabel by remember { mutableStateOf<String?>(null) }
     var pendingOriginKey by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+    var favoriteSongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
+    var isAddingToPlaylist by remember { mutableStateOf(false) }
+
+    val editablePlaylists = remember(playlists) {
+        val editable = playlists.filter { it.canEdit }
+        editable.ifEmpty { playlists.filter { it.id.startsWith("p.") } }
+    }
+
+    LaunchedEffect(playback.songId, playback.title, playback.artist, creds.isAuthorized) {
+        val songId = playback.songId
+        if (creds.isAuthorized && (songId.isNotBlank() || playback.title.isNotBlank())) {
+            val isFav = apiClient.getSongFavoriteStatus(songId, playback.title, playback.artist, creds)
+            if (songId.isNotBlank()) {
+                favoriteSongIds = if (isFav) favoriteSongIds + songId else favoriteSongIds - songId
+            }
+        }
+    }
+
+    LaunchedEffect(collectionTracks, creds.isAuthorized) {
+        if (creds.isAuthorized && collectionTracks.isNotEmpty()) {
+            val favs = apiClient.getSongsFavoriteStatuses(collectionTracks, creds)
+            if (favs.isNotEmpty()) favoriteSongIds = favoriteSongIds + favs
+        }
+    }
+
+    LaunchedEffect(librarySongs, creds.isAuthorized) {
+        if (creds.isAuthorized && librarySongs.isNotEmpty()) {
+            val favs = apiClient.getSongsFavoriteStatuses(librarySongs, creds)
+            if (favs.isNotEmpty()) favoriteSongIds = favoriteSongIds + favs
+        }
+    }
+
+    LaunchedEffect(artistDetail.topSongs, creds.isAuthorized) {
+        if (creds.isAuthorized && artistDetail.topSongs.isNotEmpty()) {
+            val favs = apiClient.getSongsFavoriteStatuses(artistDetail.topSongs, creds)
+            if (favs.isNotEmpty()) favoriteSongIds = favoriteSongIds + favs
+        }
+    }
+
+    LaunchedEffect(searchResults.songs, creds.isAuthorized) {
+        if (creds.isAuthorized && searchResults.songs.isNotEmpty()) {
+            val favs = apiClient.getSongsFavoriteStatuses(searchResults.songs, creds)
+            if (favs.isNotEmpty()) favoriteSongIds = favoriteSongIds + favs
+        }
+    }
+
+    fun toggleFavoriteSong(songId: String, altId: String = "") {
+        if (songId.isBlank() || !creds.isAuthorized) return
+        val idsToUpdate = listOf(songId, altId).filter { it.isNotBlank() }.toSet()
+        val wasFav = idsToUpdate.any { favoriteSongIds.contains(it) }
+        val targetFav = !wasFav
+        favoriteSongIds = if (targetFav) favoriteSongIds + idsToUpdate else favoriteSongIds - idsToUpdate
+        scope.launch {
+            var ok = apiClient.setSongFavorite(songId, targetFav, creds)
+            if (!ok && altId.isNotBlank() && altId != songId) {
+                ok = apiClient.setSongFavorite(altId, targetFav, creds)
+            }
+            if (ok) {
+                Toast.makeText(
+                    context,
+                    context.getString(if (targetFav) R.string.toast_favorited else R.string.toast_unfavorited),
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                favoriteSongIds = if (wasFav) favoriteSongIds + idsToUpdate else favoriteSongIds - idsToUpdate
+                Toast.makeText(context, context.getString(R.string.toast_favorite_failed), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun openPlaylistPicker(track: TrackItem) {
+        if (!creds.isAuthorized) return
+        playlistPickerTrack = track
+    }
+
+    fun addTrackToSelectedPlaylist(playlist: MediaCardItem) {
+        val track = playlistPickerTrack ?: return
+        if (isAddingToPlaylist) return
+        isAddingToPlaylist = true
+        scope.launch {
+            val primaryId = track.playId.ifBlank { track.id }
+            var ok = apiClient.addTrackToPlaylist(playlist.id, primaryId, creds)
+            if (!ok && track.id.isNotBlank() && track.id != primaryId) {
+                ok = apiClient.addTrackToPlaylist(playlist.id, track.id, creds)
+            }
+            isAddingToPlaylist = false
+            playlistPickerTrack = null
+            Toast.makeText(
+                context,
+                if (ok) {
+                    context.getString(R.string.toast_added_to_playlist, playlist.title)
+                } else {
+                    context.getString(R.string.toast_add_to_playlist_failed)
+                },
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     fun triggerPlayItem(type: String, id: String, startIndex: Int, label: String) {
         pendingPlayId = id
@@ -261,22 +375,38 @@ fun NativeTvApp(
         }
     }
 
-    fun loadAllUserData() {
+    fun loadAllUserData(showFeedback: Boolean = false) {
         if (!creds.isAuthorized) return
         scope.launch {
             isLoadingData = true
+            if (showFeedback) isResyncing = true
             val recentDef = async { apiClient.getRecentlyPlayed(creds) }
             val playlistsDef = async { apiClient.getLibraryPlaylists(creds) }
             val artistsDef = async { apiClient.getLibraryArtists(creds) }
             val albumsDef = async { apiClient.getLibraryAlbums(creds) }
             val songsDef = async { apiClient.getLibrarySongs(creds) }
 
-            recentlyPlayed = recentDef.await()
-            playlists = playlistsDef.await()
-            libraryArtists = artistsDef.await()
-            libraryAlbums = albumsDef.await()
-            librarySongs = songsDef.await()
+            val newRecent = recentDef.await()
+            val newPlaylists = playlistsDef.await()
+            val newArtists = artistsDef.await()
+            val newAlbums = albumsDef.await()
+            val newSongs = songsDef.await()
+
+            recentlyPlayed = newRecent
+            playlists = newPlaylists
+            libraryArtists = newArtists
+            libraryAlbums = newAlbums
+            librarySongs = newSongs
+            lastSyncedTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
             isLoadingData = false
+            if (showFeedback) {
+                isResyncing = false
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.toast_resync_done, newPlaylists.size, newAlbums.size),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -348,12 +478,26 @@ fun NativeTvApp(
             showLyrics = false
             pendingPlayId = null
             pendingPlayLabel = null
+            favoriteSongIds = emptySet()
+            playlistPickerTrack = null
         }
     }
 
-    LaunchedEffect(selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused) {
+    LaunchedEffect(showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused) {
         onRegisterBackHandler {
             when {
+                showLanguagePicker -> {
+                    showLanguagePicker = false
+                    true
+                }
+                playlistPickerTrack != null -> {
+                    playlistPickerTrack = null
+                    true
+                }
+                showAboutScreen -> {
+                    showAboutScreen = false
+                    true
+                }
                 selectedCollection != null -> {
                     selectedCollection = null
                     true
@@ -393,14 +537,14 @@ fun NativeTvApp(
                 .fillMaxSize()
                 .background(BgDark)
         ) {
-        // Full-screen translucent album artwork backdrop (lightweight 240x240 source for fast GPU blur)
+        // Full-screen translucent 720p album artwork backdrop with smooth blur
         if (playback.artworkUrl.isNotBlank()) {
             val backdropUrl = remember(playback.artworkUrl) {
-                playback.artworkUrl.replace("600x600", "240x240")
+                playback.artworkUrl.replace("600x600", "720x720")
             }
             val blurRadius = when {
                 isNowPlayingFull && showLyrics -> 28.dp
-                isNowPlayingFull -> 20.dp
+                isNowPlayingFull -> 18.dp
                 else -> 24.dp
             }
             val scrimColor = when {
@@ -442,7 +586,7 @@ fun NativeTvApp(
             // Left Apple TV Collapsible Floating Frosted Sidebar
             Sidebar(
                 currentTab = currentTab,
-                hasCollectionOpen = selectedCollection != null || selectedArtist != null || showAllAlbumsGrid,
+                hasCollectionOpen = selectedCollection != null || selectedArtist != null || showAllAlbumsGrid || showAboutScreen,
                 collapsed = sidebarCollapsed,
                 sidebarFocusRequester = sidebarFocusRequester,
                 onSidebarFocusChanged = { hasFocus -> isSidebarFocused = hasFocus },
@@ -451,16 +595,9 @@ fun NativeTvApp(
                     selectedCollection = null
                     selectedArtist = null
                     showAllAlbumsGrid = false
+                    showAboutScreen = false
                     currentTab = tab
-                },
-                onRefresh = {
-                    onRefreshCredentials()
-                    loadAllUserData()
-                },
-                onSwitchToWebView = onSwitchToWebView,
-                onOpenLanguageDialog = onOpenLanguageDialog,
-                onLogout = onLogout,
-                onExitApp = onExitApp
+                }
             )
 
             // Main Content + Bottom Floating Frosted Mini-Player
@@ -474,7 +611,9 @@ fun NativeTvApp(
                         .weight(1f)
                         .fillMaxWidth()
                 ) {
-                    if (!creds.isAuthorized) {
+                    if (showAboutScreen) {
+                        AboutScreen(onBack = { showAboutScreen = false })
+                    } else if (!creds.isAuthorized && currentTab != TvTab.SETTINGS) {
                         AuthRequiredView(
                             hasDevToken = creds.developerToken.isNotBlank(),
                             onOpenWebLogin = onSwitchToWebView,
@@ -505,6 +644,9 @@ fun NativeTvApp(
                                 }
                             } else null,
                             onArtistClick = ::openArtistByName,
+                            favoriteSongIds = favoriteSongIds,
+                            onToggleFavorite = { track -> toggleFavoriteSong(track.playId.ifBlank { track.id }, track.id) },
+                            onAddToPlaylist = ::openPlaylistPicker,
                             onPlayTrackAt = { idx ->
                                 val track = collectionTracks.getOrNull(idx)
                                 val trackIds = collectionTracks.map { it.playId }
@@ -530,6 +672,9 @@ fun NativeTvApp(
                             loadingTrackId = pendingPlayId,
                             onBack = { selectedArtist = null },
                             onAlbumClick = ::openCollection,
+                            favoriteSongIds = favoriteSongIds,
+                            onToggleFavorite = { track -> toggleFavoriteSong(track.playId.ifBlank { track.id }, track.id) },
+                            onAddToPlaylist = ::openPlaylistPicker,
                             onTopSongClick = { idx ->
                                 val ids = artistDetail.topSongs.map { it.playId }
                                 val title = artistDetail.topSongs.getOrNull(idx)?.title ?: selectedArtist!!.name
@@ -569,6 +714,9 @@ fun NativeTvApp(
                                     onArtistNameClick = ::openArtistByName,
                                     onAlbumClick = ::openCollection,
                                     onOpenAllAlbums = { showAllAlbumsGrid = true },
+                                    favoriteSongIds = favoriteSongIds,
+                                    onToggleFavorite = { track -> toggleFavoriteSong(track.playId.ifBlank { track.id }, track.id) },
+                                    onAddToPlaylist = ::openPlaylistPicker,
                                     onSongClick = { idx ->
                                         val ids = librarySongs.map { it.playId }
                                         val track = librarySongs.getOrNull(idx)
@@ -599,6 +747,9 @@ fun NativeTvApp(
                                 onSongClick = { song ->
                                     triggerPlayItem("song", song.playId, 0, song.title)
                                 },
+                                favoriteSongIds = favoriteSongIds,
+                                onToggleFavorite = { track -> toggleFavoriteSong(track.playId.ifBlank { track.id }, track.id) },
+                                onAddToPlaylist = ::openPlaylistPicker,
                                 onCollectionClick = ::openCollection
                             )
                             TvTab.NOW_PLAYING -> NowPlayingScreen(
@@ -613,7 +764,43 @@ fun NativeTvApp(
                                 onNext = onNext,
                                 onPrevious = onPrevious,
                                 onSeekTo = onSeekTo,
-                                onArtistClick = ::openArtistByName
+                                onArtistClick = ::openArtistByName,
+                                isFavorite = playback.songId.isNotBlank() && favoriteSongIds.contains(playback.songId),
+                                onToggleFavorite = {
+                                    if (playback.songId.isNotBlank()) toggleFavoriteSong(playback.songId)
+                                },
+                                onAddToPlaylist = {
+                                    if (playback.songId.isNotBlank()) {
+                                        openPlaylistPicker(
+                                            TrackItem(
+                                                id = playback.songId,
+                                                playId = playback.songId,
+                                                title = playback.title,
+                                                artist = playback.artist,
+                                                album = playback.album,
+                                                artworkUrl = playback.artworkUrl,
+                                                durationMs = (playback.durationSec * 1000).toLong()
+                                            )
+                                        )
+                                    }
+                                }
+                            )
+                            TvTab.SETTINGS -> SettingsScreen(
+                                isAuthorized = creds.isAuthorized,
+                                isResyncing = isResyncing,
+                                lastSyncedTime = lastSyncedTime,
+                                currentLanguageTag = currentLanguageTag,
+                                onResync = {
+                                    onRefreshCredentials()
+                                    if (creds.isAuthorized) {
+                                        loadAllUserData(showFeedback = true)
+                                    }
+                                },
+                                onOpenLanguagePicker = { showLanguagePicker = true },
+                                onOpenAbout = { showAboutScreen = true },
+                                onSwitchToWebView = onSwitchToWebView,
+                                onLogout = onLogout,
+                                onExitApp = onExitApp
                             )
                         }
                     }
@@ -673,6 +860,27 @@ fun NativeTvApp(
                 }
             }
         }
+
+        if (playlistPickerTrack != null) {
+            PlaylistPickerOverlay(
+                track = playlistPickerTrack!!,
+                playlists = editablePlaylists,
+                isSubmitting = isAddingToPlaylist,
+                onSelectPlaylist = ::addTrackToSelectedPlaylist,
+                onDismiss = { playlistPickerTrack = null }
+            )
+        }
+
+        if (showLanguagePicker) {
+            LanguagePickerOverlay(
+                currentLanguageTag = currentLanguageTag,
+                onSelectLanguage = { tag ->
+                    showLanguagePicker = false
+                    onSelectLanguage(tag)
+                },
+                onDismiss = { showLanguagePicker = false }
+            )
+        }
     }
     }
 }
@@ -685,12 +893,7 @@ private fun Sidebar(
     sidebarFocusRequester: FocusRequester,
     onSidebarFocusChanged: (Boolean) -> Unit,
     onToggleCollapse: () -> Unit,
-    onSelectTab: (TvTab) -> Unit,
-    onRefresh: () -> Unit,
-    onSwitchToWebView: () -> Unit,
-    onOpenLanguageDialog: () -> Unit,
-    onLogout: () -> Unit,
-    onExitApp: () -> Unit
+    onSelectTab: (TvTab) -> Unit
 ) {
     var clockText by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
@@ -717,7 +920,6 @@ private fun Sidebar(
                 shape = RoundedCornerShape(24.dp),
                 color = FrostedPanelDark
             )
-            .verticalScroll(rememberScrollState())
             .padding(horizontal = if (collapsed) 7.dp else 10.dp, vertical = 10.dp),
         horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -790,17 +992,7 @@ private fun Sidebar(
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (!collapsed) {
-            Text(
-                text = stringResource(R.string.sidebar_more),
-                color = Color.White.copy(alpha = 0.42f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-            )
-        }
+        Spacer(modifier = Modifier.weight(1f))
 
         SidebarItem(
             label = stringResource(if (collapsed) R.string.sidebar_expand else R.string.sidebar_collapse),
@@ -808,41 +1000,6 @@ private fun Sidebar(
             selected = false,
             collapsed = collapsed,
             onClick = onToggleCollapse
-        )
-        SidebarItem(
-            label = stringResource(R.string.sidebar_resync),
-            icon = Icons.Filled.Refresh,
-            selected = false,
-            collapsed = collapsed,
-            onClick = onRefresh
-        )
-        SidebarItem(
-            label = stringResource(R.string.sidebar_webview),
-            icon = Icons.Filled.Language,
-            selected = false,
-            collapsed = collapsed,
-            onClick = onSwitchToWebView
-        )
-        SidebarItem(
-            label = stringResource(R.string.sidebar_language),
-            icon = Icons.Filled.Translate,
-            selected = false,
-            collapsed = collapsed,
-            onClick = onOpenLanguageDialog
-        )
-        SidebarItem(
-            label = stringResource(R.string.sidebar_logout),
-            icon = Icons.AutoMirrored.Filled.Logout,
-            selected = false,
-            collapsed = collapsed,
-            onClick = onLogout
-        )
-        SidebarItem(
-            label = stringResource(R.string.sidebar_exit),
-            icon = Icons.Filled.PowerSettingsNew,
-            selected = false,
-            collapsed = collapsed,
-            onClick = onExitApp
         )
 
         if (!collapsed) {
@@ -1335,6 +1492,9 @@ private fun ArtistDetailScreen(
     loadingTrackId: String?,
     onBack: () -> Unit,
     onAlbumClick: (MediaCardItem) -> Unit,
+    favoriteSongIds: Set<String> = emptySet(),
+    onToggleFavorite: (TrackItem) -> Unit = {},
+    onAddToPlaylist: (TrackItem) -> Unit = {},
     onTopSongClick: (Int) -> Unit
 ) {
     val backFocusRequester = remember { FocusRequester() }
@@ -1419,7 +1579,10 @@ private fun ArtistDetailScreen(
                             index = idx + 1,
                             track = track,
                             isLoading = loadingTrackId != null && (loadingTrackId == track.playId || loadingTrackId == track.id),
-                            onClick = { onTopSongClick(idx) }
+                            isFavorite = favoriteSongIds.contains(track.playId) || favoriteSongIds.contains(track.id),
+                            onClick = { onTopSongClick(idx) },
+                            onToggleFavorite = { onToggleFavorite(track) },
+                            onAddToPlaylist = { onAddToPlaylist(track) }
                         )
                     }
                 }
@@ -1498,6 +1661,9 @@ private fun LibraryScreen(
     onArtistNameClick: (String) -> Unit,
     onAlbumClick: (MediaCardItem) -> Unit,
     onOpenAllAlbums: () -> Unit,
+    favoriteSongIds: Set<String> = emptySet(),
+    onToggleFavorite: (TrackItem) -> Unit = {},
+    onAddToPlaylist: (TrackItem) -> Unit = {},
     onSongClick: (Int) -> Unit
 ) {
     if (isLoading && artists.isEmpty() && albums.isEmpty() && songs.isEmpty()) {
@@ -1564,8 +1730,11 @@ private fun LibraryScreen(
                 index = idx + 1,
                 track = track,
                 isLoading = loadingTrackId != null && (loadingTrackId == track.playId || loadingTrackId == track.id),
+                isFavorite = favoriteSongIds.contains(track.playId) || favoriteSongIds.contains(track.id),
                 onClick = { onSongClick(idx) },
-                onArtistClick = { onArtistNameClick(track.artist) }
+                onArtistClick = { onArtistNameClick(track.artist) },
+                onToggleFavorite = { onToggleFavorite(track) },
+                onAddToPlaylist = { onAddToPlaylist(track) }
             )
         }
     }
@@ -1581,6 +1750,9 @@ private fun CollectionDetailScreen(
     onPlayAll: () -> Unit,
     onShowCompleteAlbum: (() -> Unit)? = null,
     onArtistClick: (String) -> Unit,
+    favoriteSongIds: Set<String> = emptySet(),
+    onToggleFavorite: (TrackItem) -> Unit = {},
+    onAddToPlaylist: (TrackItem) -> Unit = {},
     onPlayTrackAt: (Int) -> Unit
 ) {
     val playAllFocusRequester = remember { FocusRequester() }
@@ -1678,8 +1850,11 @@ private fun CollectionDetailScreen(
                         index = idx + 1,
                         track = track,
                         isLoading = loadingTrackId != null && (loadingTrackId == track.playId || loadingTrackId == track.id),
+                        isFavorite = favoriteSongIds.contains(track.playId) || favoriteSongIds.contains(track.id),
                         onClick = { onPlayTrackAt(idx) },
-                        onArtistClick = { onArtistClick(track.artist) }
+                        onArtistClick = { onArtistClick(track.artist) },
+                        onToggleFavorite = { onToggleFavorite(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) }
                     )
                 }
             }
@@ -1692,8 +1867,11 @@ private fun TrackRow(
     index: Int,
     track: TrackItem,
     isLoading: Boolean = false,
+    isFavorite: Boolean = false,
     onClick: () -> Unit,
-    onArtistClick: (() -> Unit)? = null
+    onArtistClick: (() -> Unit)? = null,
+    onToggleFavorite: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -1795,6 +1973,21 @@ private fun TrackRow(
             }
         }
 
+        if (onToggleFavorite != null) {
+            TvIconButton(
+                icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                contentDescription = stringResource(if (isFavorite) R.string.btn_favorited else R.string.btn_favorite),
+                iconTintOverride = if (isFavorite) ApplePink else null,
+                onClick = onToggleFavorite
+            )
+        }
+        if (onAddToPlaylist != null) {
+            TvIconButton(
+                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                contentDescription = stringResource(R.string.btn_add_to_playlist),
+                onClick = onAddToPlaylist
+            )
+        }
         if (onArtistClick != null && track.artist.isNotBlank()) {
             TvIconButton(
                 icon = Icons.Filled.Person,
@@ -1816,6 +2009,9 @@ private fun SearchScreen(
     onArtistClick: (ArtistItem) -> Unit,
     onArtistNameClick: (String) -> Unit,
     onSongClick: (TrackItem) -> Unit,
+    favoriteSongIds: Set<String> = emptySet(),
+    onToggleFavorite: (TrackItem) -> Unit = {},
+    onAddToPlaylist: (TrackItem) -> Unit = {},
     onCollectionClick: (MediaCardItem) -> Unit
 ) {
     Column(
@@ -1871,8 +2067,11 @@ private fun SearchScreen(
                             index = idx + 1,
                             track = song,
                             isLoading = loadingTrackId != null && (loadingTrackId == song.playId || loadingTrackId == song.id),
+                            isFavorite = favoriteSongIds.contains(song.playId) || favoriteSongIds.contains(song.id),
                             onClick = { onSongClick(song) },
-                            onArtistClick = { onArtistNameClick(song.artist) }
+                            onArtistClick = { onArtistNameClick(song.artist) },
+                            onToggleFavorite = { onToggleFavorite(song) },
+                            onAddToPlaylist = { onAddToPlaylist(song) }
                         )
                     }
                 }
@@ -1904,7 +2103,10 @@ private fun NowPlayingScreen(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeekTo: (Double) -> Unit,
-    onArtistClick: (String) -> Unit
+    onArtistClick: (String) -> Unit,
+    isFavorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
+    onAddToPlaylist: () -> Unit = {}
 ) {
     val currentTimeSec by playbackTimeSecFlow.collectAsState()
     val progress = if (playback.durationSec > 0) {
@@ -2004,11 +2206,29 @@ private fun NowPlayingScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
-                TvActionButton(
-                    text = stringResource(R.string.btn_close_lyrics),
-                    primary = false,
-                    onClick = onToggleLyrics
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TvActionButton(
+                        text = stringResource(R.string.btn_close_lyrics),
+                        primary = false,
+                        onClick = onToggleLyrics
+                    )
+                    if (playback.songId.isNotBlank()) {
+                        TvIconButton(
+                            icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            contentDescription = stringResource(if (isFavorite) R.string.btn_favorited else R.string.btn_favorite),
+                            iconTintOverride = if (isFavorite) ApplePink else null,
+                            onClick = onToggleFavorite
+                        )
+                        TvIconButton(
+                            icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = stringResource(R.string.btn_add_to_playlist),
+                            onClick = onAddToPlaylist
+                        )
+                    }
+                }
             }
 
             // Right: Borderless, transparent Live Synced Lyrics floating directly over blurred artwork
@@ -2153,7 +2373,7 @@ private fun NowPlayingScreen(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 TvActionButton(
                     text = stringResource(R.string.btn_show_lyrics),
@@ -2161,6 +2381,21 @@ private fun NowPlayingScreen(
                     primary = false,
                     onClick = onToggleLyrics
                 )
+                if (playback.songId.isNotBlank()) {
+                    TvActionButton(
+                        text = stringResource(if (isFavorite) R.string.btn_favorited else R.string.btn_favorite),
+                        icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        iconTintOverride = if (isFavorite) ApplePink else null,
+                        primary = false,
+                        onClick = onToggleFavorite
+                    )
+                    TvActionButton(
+                        text = stringResource(R.string.btn_add_to_playlist),
+                        icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                        primary = false,
+                        onClick = onAddToPlaylist
+                    )
+                }
             }
         }
     }
@@ -2397,6 +2632,7 @@ private fun TvActionButton(
     text: String,
     primary: Boolean,
     icon: ImageVector? = null,
+    iconTintOverride: Color? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -2433,7 +2669,7 @@ private fun TvActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = inkColor,
+                tint = iconTintOverride ?: inkColor,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -2442,7 +2678,9 @@ private fun TvActionButton(
             text = text,
             color = inkColor,
             fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -2453,6 +2691,7 @@ private fun TvIconButton(
     contentDescription: String,
     emphasized: Boolean = false,
     isLoading: Boolean = false,
+    iconTintOverride: Color? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -2494,9 +2733,172 @@ private fun TvIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = inkColor,
+                tint = iconTintOverride ?: inkColor,
                 modifier = Modifier.size(if (emphasized) 30.dp else 22.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistPickerOverlay(
+    track: TrackItem,
+    playlists: List<MediaCardItem>,
+    isSubmitting: Boolean,
+    onSelectPlaylist: (MediaCardItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstItemFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(playlists.size) {
+        try {
+            firstItemFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(520.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color(0xE61C1C20)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 26.dp, vertical = 22.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.playlist_picker_title),
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.playlist_picker_subtitle, track.title),
+                color = TextSecondary,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            if (isSubmitting) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            } else if (playlists.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.playlist_picker_empty),
+                        color = TextSecondary,
+                        fontSize = 15.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(270.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    itemsIndexed(playlists, key = { idx, p -> "${p.id}_$idx" }) { idx, playlist ->
+                        var focused by remember { mutableStateOf(false) }
+                        val rowBg = if (focused) FocusPillWhite else Color.White.copy(alpha = 0.10f)
+                        val titleColor = if (focused) FocusInkDark else TextPrimary
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (idx == 0) Modifier.focusRequester(firstItemFocusRequester) else Modifier)
+                                .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
+                                .onFocusChanged { focused = it.isFocused }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { onSelectPlaylist(playlist) }
+                                )
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (playlist.artworkUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = playlist.artworkUrl,
+                                        contentDescription = playlist.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                        contentDescription = null,
+                                        tint = if (focused) FocusInkDark else TextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = playlist.title,
+                                color = titleColor,
+                                fontSize = 16.sp,
+                                fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = null,
+                                tint = if (focused) FocusInkDark else TextSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TvActionButton(
+                    text = stringResource(R.string.cancel),
+                    primary = false,
+                    modifier = if (playlists.isEmpty()) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
+                    onClick = onDismiss
+                )
+            }
         }
     }
 }
@@ -2506,4 +2908,505 @@ private fun formatTime(seconds: Double): String {
     val mins = total / 60
     val secs = total % 60
     return "%d:%02d".format(mins, secs)
+}
+
+@Composable
+private fun SettingsScreen(
+    isAuthorized: Boolean,
+    isResyncing: Boolean,
+    lastSyncedTime: String?,
+    currentLanguageTag: String,
+    onResync: () -> Unit,
+    onOpenLanguagePicker: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onSwitchToWebView: () -> Unit,
+    onLogout: () -> Unit,
+    onExitApp: () -> Unit
+) {
+    val currentLanguageLabel = when {
+        currentLanguageTag.startsWith("zh", ignoreCase = true) -> stringResource(R.string.language_zh_tw)
+        currentLanguageTag.startsWith("en", ignoreCase = true) -> stringResource(R.string.language_en)
+        else -> stringResource(R.string.language_system)
+    }
+
+    val resyncSubtitle = when {
+        isResyncing -> stringResource(R.string.settings_resync_syncing)
+        lastSyncedTime != null -> "${stringResource(R.string.settings_resync_desc)} • ${stringResource(R.string.settings_resync_last_synced, lastSyncedTime)}"
+        else -> stringResource(R.string.settings_resync_desc)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 36.dp, vertical = 24.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_title),
+            color = TextPrimary,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.settings_subtitle),
+            color = TextSecondary,
+            fontSize = 14.sp
+        )
+        Spacer(modifier = Modifier.height(22.dp))
+
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 28.dp)
+        ) {
+            item {
+                SettingsRowItem(
+                    icon = Icons.Filled.Refresh,
+                    title = stringResource(R.string.sidebar_resync),
+                    subtitle = resyncSubtitle,
+                    isLoading = isResyncing,
+                    onClick = onResync
+                )
+            }
+            item {
+                SettingsRowItem(
+                    icon = Icons.Filled.Translate,
+                    title = stringResource(R.string.sidebar_language),
+                    subtitle = stringResource(R.string.settings_language_desc, currentLanguageLabel),
+                    trailingText = currentLanguageLabel,
+                    onClick = onOpenLanguagePicker
+                )
+            }
+            item {
+                SettingsRowItem(
+                    icon = Icons.Filled.Language,
+                    title = stringResource(R.string.sidebar_webview),
+                    subtitle = stringResource(R.string.settings_webview_desc),
+                    onClick = onSwitchToWebView
+                )
+            }
+            item {
+                SettingsRowItem(
+                    icon = Icons.Filled.Info,
+                    title = stringResource(R.string.settings_about),
+                    subtitle = stringResource(R.string.settings_about_desc),
+                    onClick = onOpenAbout
+                )
+            }
+            if (isAuthorized) {
+                item {
+                    SettingsRowItem(
+                        icon = Icons.AutoMirrored.Filled.Logout,
+                        title = stringResource(R.string.sidebar_logout),
+                        subtitle = stringResource(R.string.settings_logout_desc),
+                        onClick = onLogout
+                    )
+                }
+            }
+            item {
+                SettingsRowItem(
+                    icon = Icons.Filled.PowerSettingsNew,
+                    title = stringResource(R.string.sidebar_exit),
+                    subtitle = stringResource(R.string.settings_exit_desc),
+                    destructive = true,
+                    onClick = onExitApp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRowItem(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    trailingText: String? = null,
+    isLoading: Boolean = false,
+    destructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.015f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "settingsRowScale"
+    )
+    val bgColor = when {
+        focused -> FocusPillWhite
+        isLoading -> Color.White.copy(alpha = 0.22f)
+        else -> FrostedItemDark
+    }
+    val titleColor = when {
+        focused -> FocusInkDark
+        destructive -> Color(0xFFFF6B7A)
+        else -> TextPrimary
+    }
+    val subColor = if (focused) Color(0xFF44444A) else TextSecondary
+    val iconTint = when {
+        focused -> FocusInkDark
+        destructive -> Color(0xFFFF6B7A)
+        else -> Color.White
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .frostedGlass(shape = RoundedCornerShape(16.dp), color = bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(if (focused) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    color = iconTint,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(20.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = titleColor,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = subColor,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (trailingText != null) {
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = trailingText,
+                color = subColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = subColor,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun LanguagePickerOverlay(
+    currentLanguageTag: String,
+    onSelectLanguage: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val selectedTag = when {
+        currentLanguageTag.startsWith("zh", ignoreCase = true) -> "zh-TW"
+        currentLanguageTag.startsWith("en", ignoreCase = true) -> "en"
+        else -> ""
+    }
+    val options = listOf(
+        "" to stringResource(R.string.language_system),
+        "zh-TW" to stringResource(R.string.language_zh_tw),
+        "en" to stringResource(R.string.language_en)
+    )
+    val initialFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            initialFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(460.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color(0xE61C1C20)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 26.dp, vertical = 22.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.language_title),
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.language_picker_subtitle),
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                options.forEach { (tag, label) ->
+                    val isSelected = tag == selectedTag
+                    var focused by remember { mutableStateOf(false) }
+                    val scale by animateFloatAsState(
+                        targetValue = if (focused) 1.03f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "langOptionScale"
+                    )
+                    val rowBg = when {
+                        focused -> FocusPillWhite
+                        isSelected -> Color.White.copy(alpha = 0.18f)
+                        else -> Color.White.copy(alpha = 0.08f)
+                    }
+                    val inkColor = if (focused) FocusInkDark else TextPrimary
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(scale)
+                            .then(if (isSelected) Modifier.focusRequester(initialFocusRequester) else Modifier)
+                            .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelectLanguage(tag) }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            color = inkColor,
+                            fontSize = 16.sp,
+                            fontWeight = if (focused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = if (focused) FocusInkDark else ApplePink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TvActionButton(
+                    text = stringResource(R.string.cancel),
+                    primary = false,
+                    onClick = onDismiss
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutScreen(
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val versionName = remember(context) {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.10.0"
+        } catch (_: Exception) {
+            "2.10.0"
+        }
+    }
+    val backFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            backFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 36.dp, vertical = 22.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            TvIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.action_back),
+                modifier = Modifier.focusRequester(backFocusRequester),
+                onClick = onBack
+            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFD9D9D9)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "D.",
+                    color = Color.Black,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.about_title),
+                    color = TextPrimary,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = stringResource(R.string.about_tagline),
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 28.dp)
+        ) {
+            item {
+                AboutInfoCard(title = stringResource(R.string.about_section_credits)) {
+                    AboutKeyValueRow(stringResource(R.string.about_concept_label), "teddream.tw")
+                    AboutKeyValueRow(stringResource(R.string.about_dev_label), "Antigravity")
+                    AboutKeyValueRow(stringResource(R.string.about_version_label), "v$versionName")
+                    AboutKeyValueRow(stringResource(R.string.about_package_label), context.packageName)
+                }
+            }
+            item {
+                AboutInfoCard(title = stringResource(R.string.about_section_tech)) {
+                    Text(stringResource(R.string.about_tech_ui), color = TextPrimary, fontSize = 14.sp)
+                    Text(stringResource(R.string.about_tech_net), color = TextPrimary, fontSize = 14.sp)
+                    Text(stringResource(R.string.about_tech_media), color = TextPrimary, fontSize = 14.sp)
+                    Text(stringResource(R.string.about_tech_font), color = TextSecondary, fontSize = 13.sp)
+                }
+            }
+            item {
+                AboutInfoCard(title = stringResource(R.string.about_section_project)) {
+                    AboutKeyValueRow(
+                        stringResource(R.string.about_github_label),
+                        "https://github.com/nnwa1689/DreamMusic"
+                    )
+                    AboutKeyValueRow(stringResource(R.string.about_license_label), "MIT License")
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.about_copyright),
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = stringResource(R.string.about_disclaimer),
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutInfoCard(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bgColor = if (focused) Color.White.copy(alpha = 0.16f) else FrostedItemDark
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .frostedGlass(shape = RoundedCornerShape(18.dp), color = bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .padding(horizontal = 20.dp, vertical = 16.dp)
+    ) {
+        Text(
+            text = title,
+            color = Color.White.copy(alpha = 0.65f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        content()
+    }
+}
+
+@Composable
+private fun AboutKeyValueRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, color = TextSecondary, fontSize = 14.sp)
+        Text(
+            text = value,
+            color = TextPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
