@@ -522,12 +522,13 @@
             }
         }
 
-        // Layer 2: Batch catalog/library songs queue
-        if (windowIds.length > 0) {
+        // Layer 2: Batch catalog songs queue (filter out library-only i.xxx IDs which break { songs: [...] })
+        const catalogWindowIds = windowIds.filter(id => id && !String(id).startsWith('i.'));
+        if (catalogWindowIds.length > 0 && !String(targetId).startsWith('i.')) {
             try {
                 try { await mk.stop(); } catch (_) {}
                 if (seq !== playRequestSeq) return;
-                await mk.setQueue({ songs: windowIds, startWith: 0 });
+                await mk.setQueue({ songs: catalogWindowIds, startWith: 0 });
                 await ensurePlaying(mk, seq);
                 return;
             } catch (err) {
@@ -791,6 +792,34 @@
     }
 
     let authCheckTick = 0;
+    let lastStallTime = -1;
+    let stallTicks = 0;
+
+    function suppressBackgroundVideos() {
+        function scanVideos(root) {
+            if (!root || !root.querySelectorAll) return;
+            const videos = root.querySelectorAll('video');
+            for (let i = 0; i < videos.length; i++) {
+                const v = videos[i];
+                // Apple Music animated album artwork videos are muted/looping; kill them to free HW HEVC decoder
+                if (v.muted || v.loop || v.hasAttribute('muted') || v.hasAttribute('loop')) {
+                    try {
+                        if (!v.paused) v.pause();
+                        if (v.currentSrc || v.src) {
+                            v.removeAttribute('src');
+                            v.srcObject = null;
+                            v.load();
+                        }
+                    } catch (_) {}
+                }
+            }
+            const all = root.querySelectorAll('*');
+            for (let i = 0; i < all.length; i++) {
+                if (all[i].shadowRoot) scanVideos(all[i].shadowRoot);
+            }
+        }
+        try { scanVideos(document); } catch (_) {}
+    }
 
     function reportPlaybackState() {
         const mk = getMusicKit();
@@ -798,6 +827,9 @@
 
         // Only scan DOM for Apple ID auth iframe when NOT logged in (every ~600ms)
         authCheckTick++;
+        if (authCheckTick % 10 === 0) {
+            suppressBackgroundVideos();
+        }
         if (!isAuth && authCheckTick % 2 === 0) {
             checkAuthIframe();
         } else if (isAuth && lastAuthVisible) {
@@ -829,6 +861,35 @@
             duration = Number(mk.currentPlaybackDuration) || 0;
             const pbState = Number(mk.playbackState);
             const item = mk.nowPlayingItem;
+
+            // Auto-recover if MusicKit stalls mid-song (playing=2, loading=1, or waiting=8 with frozen currentTime)
+            if ((pbState === 1 || pbState === 2 || pbState === 8) && item && (duration <= 0 || currentTime < duration - 1.5)) {
+                if (Math.abs(currentTime - lastStallTime) < 0.05) {
+                    stallTicks++;
+                    if (stallTicks === 33) {
+                        console.warn('[TVBridge] Mid-song stall (~10s), retrying play()');
+                        try { mk.play().catch(() => {}); } catch (_) {}
+                    } else if (stallTicks === 53) {
+                        console.warn('[TVBridge] Mid-song stall (~16s), nudging HLS buffer via seekToTime + play()');
+                        const resumeAt = Math.max(0, currentTime);
+                        try {
+                            if (typeof mk.seekToTime === 'function') {
+                                mk.seekToTime(resumeAt).then(() => mk.play()).catch(() => {});
+                            } else {
+                                mk.play().catch(() => {});
+                            }
+                        } catch (_) {}
+                    } else if (stallTicks >= 90) {
+                        stallTicks = 0;
+                    }
+                } else {
+                    lastStallTime = currentTime;
+                    stallTicks = 0;
+                }
+            } else {
+                lastStallTime = currentTime;
+                stallTicks = 0;
+            }
 
             // MusicKit states: 4=stopped, 5=ended, 10=completed
             const isQueueFinished = (

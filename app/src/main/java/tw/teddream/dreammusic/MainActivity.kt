@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.widget.FrameLayout
 import android.widget.ProgressBar
@@ -27,10 +28,13 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.lifecycleScope
 import coil.Coil
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Main Android TV container Activity supporting both:
@@ -63,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var cursorAutoEnabledForAuth = false
     private var nativeBackHandler: (() -> Boolean)? = null
     private var clearPendingPlayCallback: (() -> Unit)? = null
+    private var keepScreenOnJob: Job? = null
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -97,6 +102,16 @@ class MainActivity : AppCompatActivity() {
                         else -> message
                     }
                     Toast.makeText(this@MainActivity, localizedMsg, Toast.LENGTH_SHORT).show()
+                }
+            }
+            keepScreenOnJob?.cancel()
+            keepScreenOnJob = lifecycleScope.launch {
+                svc.playbackState.collect { state ->
+                    if (state.isPlaying) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
                 }
             }
             attachWebView(svc)
@@ -156,6 +171,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        keepScreenOnJob?.cancel()
+        keepScreenOnJob = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         detachWebView()
         if (serviceBound) {
             playbackService?.onServiceShutdown = null

@@ -173,4 +173,28 @@
     <string name="toast_favorited">Added to Favorites</string>
     <string name="toast_unfavorited">Removed from Favorites</string>
     <string name="toast_favorite_failed">Failed to update Favorites</string>
+
+    <!-- Playlist Sort, Pin, Track Menu & Album Link -->
+    <string name="btn_sort">Sort: %1$s</string>
+    <string name="sort_title">Sort Playlists</string>
+    <string name="sort_subtitle">Pinned playlists always stay at the top</string>
+    <string name="sort_default">Default</string>
+    <string name="sort_recently_updated">Recently Updated</string>
+    <string name="sort_recently_added">Recently Added</string>
+    <string name="sort_name_asc">Name (A–Z)</string>
+    <string name="sort_name_desc">Name (Z–A)</string>
+    <string name="btn_pin_playlist">Pin to Top</string>
+    <string name="btn_unpin_playlist">Unpin</string>
+    <string name="toast_playlist_pinned">Pinned to top</string>
+    <string name="toast_playlist_unpinned">Unpinned</string>
+    <string name="cd_track_more">More options</string>
+    <string name="track_menu_title">Track Options</string>
+    <string name="toast_album_not_found">Album not found</string>
+    <string name="track_sort_title">Sort Tracks</string>
+    <string name="track_sort_subtitle">Playback order will follow your selected sort</string>
+    <string name="track_sort_default">Default</string>
+    <string name="track_sort_reverse">Newest / Reverse</string>
+    <string name="track_sort_title_asc">Title (A–Z)</string>
+    <string name="track_sort_artist_asc">Artist (A–Z)</string>
+    <string name="track_sort_favorites">Favorites First</string>
 </resources>

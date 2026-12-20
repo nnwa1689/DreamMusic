@@ -1,5 +1,6 @@
 package tw.teddream.dreammusic
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.annotation.StringRes
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -53,11 +55,13 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -70,6 +74,7 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalTextStyle
@@ -148,6 +153,22 @@ private fun Modifier.frostedGlass(
     .clip(shape)
     .background(color)
 
+enum class PlaylistSortMode(@StringRes val labelRes: Int) {
+    DEFAULT(R.string.sort_default),
+    RECENTLY_UPDATED(R.string.sort_recently_updated),
+    RECENTLY_ADDED(R.string.sort_recently_added),
+    NAME_ASC(R.string.sort_name_asc),
+    NAME_DESC(R.string.sort_name_desc)
+}
+
+enum class TrackSortMode(@StringRes val labelRes: Int) {
+    DEFAULT(R.string.track_sort_default),
+    REVERSE(R.string.track_sort_reverse),
+    TITLE_ASC(R.string.track_sort_title_asc),
+    ARTIST_ASC(R.string.track_sort_artist_asc),
+    FAVORITES_FIRST(R.string.track_sort_favorites)
+}
+
 enum class TvTab(@StringRes val labelRes: Int, val icon: ImageVector) {
     SEARCH(R.string.tab_search, Icons.Filled.Search),
     HOME(R.string.tab_home, Icons.Filled.Home),
@@ -222,13 +243,75 @@ fun NativeTvApp(
     var pendingOriginKey by remember { mutableStateOf("") }
 
     val context = LocalContext.current
+    val prefs = remember(context) {
+        context.getSharedPreferences("dreammusic_tv_prefs", Context.MODE_PRIVATE)
+    }
+    var playlistSortMode by remember {
+        val saved = prefs.getString("playlist_sort_mode", PlaylistSortMode.DEFAULT.name)
+        val parsed = PlaylistSortMode.entries.firstOrNull { it.name == saved } ?: PlaylistSortMode.DEFAULT
+        mutableStateOf(parsed)
+    }
+    var pinnedPlaylistIds by remember {
+        mutableStateOf(prefs.getStringSet("pinned_playlist_ids", emptySet())?.toSet().orEmpty())
+    }
+    var showPlaylistSortOverlay by remember { mutableStateOf(false) }
+    var showTrackSortOverlay by remember { mutableStateOf(false) }
+    var trackSortMode by remember { mutableStateOf(TrackSortMode.DEFAULT) }
+
+    fun loadTrackSortModeFor(collectionId: String): TrackSortMode {
+        val saved = prefs.getString("track_sort_$collectionId", TrackSortMode.DEFAULT.name)
+        return TrackSortMode.entries.firstOrNull { it.name == saved } ?: TrackSortMode.DEFAULT
+    }
+
+    fun updateTrackSortMode(collectionId: String, mode: TrackSortMode) {
+        trackSortMode = mode
+        if (collectionId.isNotBlank()) {
+            prefs.edit().putString("track_sort_$collectionId", mode.name).apply()
+        }
+    }
+
+    val sortedPlaylists = remember(playlists, playlistSortMode, pinnedPlaylistIds) {
+        val baseSorted = when (playlistSortMode) {
+            PlaylistSortMode.DEFAULT -> playlists
+            PlaylistSortMode.RECENTLY_UPDATED -> playlists.sortedByDescending {
+                it.lastModifiedDate.ifBlank { it.dateAdded }
+            }
+            PlaylistSortMode.RECENTLY_ADDED -> playlists.sortedByDescending {
+                it.dateAdded.ifBlank { it.lastModifiedDate }
+            }
+            PlaylistSortMode.NAME_ASC -> playlists.sortedBy { it.title.lowercase(Locale.getDefault()) }
+            PlaylistSortMode.NAME_DESC -> playlists.sortedByDescending { it.title.lowercase(Locale.getDefault()) }
+        }
+        val pinned = baseSorted.filter { pinnedPlaylistIds.contains(it.id) }
+        val unpinned = baseSorted.filterNot { pinnedPlaylistIds.contains(it.id) }
+        pinned + unpinned
+    }
+
+    fun updatePlaylistSortMode(mode: PlaylistSortMode) {
+        playlistSortMode = mode
+        prefs.edit().putString("playlist_sort_mode", mode.name).apply()
+    }
+
+    fun togglePinPlaylist(playlistId: String) {
+        if (playlistId.isBlank()) return
+        val wasPinned = pinnedPlaylistIds.contains(playlistId)
+        val updated = if (wasPinned) pinnedPlaylistIds - playlistId else pinnedPlaylistIds + playlistId
+        pinnedPlaylistIds = updated
+        prefs.edit().putStringSet("pinned_playlist_ids", updated).apply()
+        Toast.makeText(
+            context,
+            context.getString(if (wasPinned) R.string.toast_playlist_unpinned else R.string.toast_playlist_pinned),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     var favoriteSongIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var playlistPickerTrack by remember { mutableStateOf<TrackItem?>(null) }
     var isAddingToPlaylist by remember { mutableStateOf(false) }
 
-    val editablePlaylists = remember(playlists) {
-        val editable = playlists.filter { it.canEdit }
-        editable.ifEmpty { playlists.filter { it.id.startsWith("p.") } }
+    val editablePlaylists = remember(sortedPlaylists) {
+        val editable = sortedPlaylists.filter { it.canEdit }
+        editable.ifEmpty { sortedPlaylists.filter { it.id.startsWith("p.") } }
     }
 
     LaunchedEffect(playback.songId, playback.title, playback.artist, creds.isAuthorized) {
@@ -460,11 +543,35 @@ fun NativeTvApp(
             return
         }
         selectedCollection = item
+        trackSortMode = if (item.type == "playlist") loadTrackSortModeFor(item.id) else TrackSortMode.DEFAULT
         collectionTracks = emptyList()
         scope.launch {
             isLoadingTracks = true
             collectionTracks = apiClient.getCollectionTracks(item, creds)
             isLoadingTracks = false
+        }
+    }
+
+    fun openAlbumByName(albumName: String, artistName: String) {
+        val trimmedAlbum = albumName.trim()
+        if (trimmedAlbum.isBlank()) return
+        val cached = libraryAlbums.firstOrNull {
+            it.title.equals(trimmedAlbum, ignoreCase = true) &&
+                (artistName.isBlank() || it.subtitle.contains(artistName.trim(), ignoreCase = true))
+        } ?: libraryAlbums.firstOrNull { it.title.equals(trimmedAlbum, ignoreCase = true) }
+        if (cached != null) {
+            openCollection(cached)
+            return
+        }
+        scope.launch {
+            isLoadingTracks = true
+            val resolved = apiClient.findAlbumByName(trimmedAlbum, artistName, creds)
+            if (resolved != null) {
+                openCollection(resolved)
+            } else {
+                isLoadingTracks = false
+                Toast.makeText(context, context.getString(R.string.toast_album_not_found), Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -493,11 +600,19 @@ fun NativeTvApp(
         }
     }
 
-    LaunchedEffect(qrPopupTarget, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused) {
+    LaunchedEffect(qrPopupTarget, showTrackSortOverlay, showPlaylistSortOverlay, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused) {
         onRegisterBackHandler {
             when {
                 qrPopupTarget != null -> {
                     qrPopupTarget = null
+                    true
+                }
+                showTrackSortOverlay -> {
+                    showTrackSortOverlay = false
+                    true
+                }
+                showPlaylistSortOverlay -> {
+                    showPlaylistSortOverlay = false
                     true
                 }
                 showLanguagePicker -> {
@@ -637,18 +752,53 @@ fun NativeTvApp(
                             onRetrySync = onRefreshCredentials
                         )
                     } else if (selectedCollection != null) {
+                        val activeCol = selectedCollection!!
+                        val displayedTracks = remember(collectionTracks, trackSortMode, favoriteSongIds, activeCol.type) {
+                            if (activeCol.type != "playlist") {
+                                collectionTracks
+                            } else {
+                                when (trackSortMode) {
+                                    TrackSortMode.DEFAULT -> collectionTracks
+                                    TrackSortMode.REVERSE -> collectionTracks.reversed()
+                                    TrackSortMode.TITLE_ASC -> collectionTracks.sortedBy { it.title.lowercase(Locale.getDefault()) }
+                                    TrackSortMode.ARTIST_ASC -> collectionTracks.sortedBy { it.artist.lowercase(Locale.getDefault()) }
+                                    TrackSortMode.FAVORITES_FIRST -> {
+                                        val favs = collectionTracks.filter {
+                                            favoriteSongIds.contains(it.playId) || favoriteSongIds.contains(it.id)
+                                        }
+                                        val others = collectionTracks.filterNot {
+                                            favoriteSongIds.contains(it.playId) || favoriteSongIds.contains(it.id)
+                                        }
+                                        favs + others
+                                    }
+                                }
+                            }
+                        }
                         CollectionDetailScreen(
-                            collection = selectedCollection!!,
-                            tracks = collectionTracks,
+                            collection = activeCol,
+                            tracks = displayedTracks,
                             isLoading = isLoadingTracks,
                             loadingTrackId = pendingPlayId,
                             onBack = { selectedCollection = null },
                             onPlayAll = {
-                                triggerPlayItem(selectedCollection!!.type, selectedCollection!!.id, 0, selectedCollection!!.title)
+                                if (activeCol.type == "playlist" && trackSortMode != TrackSortMode.DEFAULT && displayedTracks.isNotEmpty()) {
+                                    val ids = displayedTracks.map { it.playId }
+                                    val first = displayedTracks.first()
+                                    triggerPlaySongs(
+                                        ids = ids,
+                                        startIndex = 0,
+                                        label = first.title,
+                                        fallbackType = activeCol.type,
+                                        fallbackCollectionId = activeCol.id,
+                                        fallbackLibId = first.id
+                                    )
+                                } else {
+                                    triggerPlayItem(activeCol.type, activeCol.id, 0, activeCol.title)
+                                }
                             },
-                            onShowCompleteAlbum = if (selectedCollection!!.rawType == "library-albums" || selectedCollection!!.id.startsWith("l.")) {
+                            onShowCompleteAlbum = if (activeCol.rawType == "library-albums" || activeCol.id.startsWith("l.")) {
                                 {
-                                    val libId = selectedCollection!!.id
+                                    val libId = activeCol.id
                                     scope.launch {
                                         isLoadingTracks = true
                                         val fullAlbum = apiClient.getCatalogAlbumForLibraryAlbum(libId, creds)
@@ -661,23 +811,31 @@ fun NativeTvApp(
                                 }
                             } else null,
                             onArtistClick = ::openArtistByName,
+                            isPinned = activeCol.type == "playlist" && pinnedPlaylistIds.contains(activeCol.id),
+                            onTogglePin = if (activeCol.type == "playlist") {
+                                { togglePinPlaylist(activeCol.id) }
+                            } else null,
+                            trackSortMode = if (activeCol.type == "playlist") trackSortMode else null,
+                            onOpenTrackSort = if (activeCol.type == "playlist") {
+                                { showTrackSortOverlay = true }
+                            } else null,
                             favoriteSongIds = favoriteSongIds,
                             onToggleFavorite = { track -> toggleFavoriteSong(track.playId.ifBlank { track.id }, track.id) },
                             onAddToPlaylist = ::openPlaylistPicker,
                             onPlayTrackAt = { idx ->
-                                val track = collectionTracks.getOrNull(idx)
-                                val trackIds = collectionTracks.map { it.playId }
+                                val track = displayedTracks.getOrNull(idx)
+                                val trackIds = displayedTracks.map { it.playId }
                                 if (trackIds.isNotEmpty()) {
                                     triggerPlaySongs(
                                         ids = trackIds,
                                         startIndex = idx,
-                                        label = track?.title ?: selectedCollection!!.title,
-                                        fallbackType = selectedCollection!!.type,
-                                        fallbackCollectionId = selectedCollection!!.id,
+                                        label = track?.title ?: activeCol.title,
+                                        fallbackType = if (trackSortMode == TrackSortMode.DEFAULT) activeCol.type else "",
+                                        fallbackCollectionId = if (trackSortMode == TrackSortMode.DEFAULT) activeCol.id else "",
                                         fallbackLibId = track?.id.orEmpty()
                                     )
                                 } else {
-                                    triggerPlayItem(selectedCollection!!.type, selectedCollection!!.id, idx, selectedCollection!!.title)
+                                    triggerPlayItem(activeCol.type, activeCol.id, idx, activeCol.title)
                                 }
                             }
                         )
@@ -710,13 +868,17 @@ fun NativeTvApp(
                             TvTab.HOME -> HomeScreen(
                                 isLoading = isLoadingData,
                                 recentlyPlayed = recentlyPlayed,
-                                playlists = playlists,
+                                playlists = sortedPlaylists,
+                                pinnedPlaylistIds = pinnedPlaylistIds,
                                 albums = libraryAlbums,
                                 onItemClick = ::openCollection
                             )
                             TvTab.PLAYLISTS -> PlaylistsGridScreen(
-                                playlists = playlists,
+                                playlists = sortedPlaylists,
+                                pinnedPlaylistIds = pinnedPlaylistIds,
+                                sortMode = playlistSortMode,
                                 isLoading = isLoadingData,
+                                onOpenSortPicker = { showPlaylistSortOverlay = true },
                                 onItemClick = ::openCollection
                             )
                             TvTab.LIBRARY -> {
@@ -782,6 +944,7 @@ fun NativeTvApp(
                                 onPrevious = onPrevious,
                                 onSeekTo = onSeekTo,
                                 onArtistClick = ::openArtistByName,
+                                onAlbumClick = { albumName -> openAlbumByName(albumName, playback.artist) },
                                 isFavorite = playback.songId.isNotBlank() && favoriteSongIds.contains(playback.songId),
                                 onToggleFavorite = {
                                     if (playback.songId.isNotBlank()) toggleFavoriteSong(playback.songId)
@@ -885,6 +1048,28 @@ fun NativeTvApp(
                 isSubmitting = isAddingToPlaylist,
                 onSelectPlaylist = ::addTrackToSelectedPlaylist,
                 onDismiss = { playlistPickerTrack = null }
+            )
+        }
+
+        if (showTrackSortOverlay && selectedCollection != null) {
+            TrackSortOverlay(
+                currentMode = trackSortMode,
+                onSelectMode = { mode ->
+                    updateTrackSortMode(selectedCollection!!.id, mode)
+                    showTrackSortOverlay = false
+                },
+                onDismiss = { showTrackSortOverlay = false }
+            )
+        }
+
+        if (showPlaylistSortOverlay) {
+            PlaylistSortOverlay(
+                currentMode = playlistSortMode,
+                onSelectMode = { mode ->
+                    updatePlaylistSortMode(mode)
+                    showPlaylistSortOverlay = false
+                },
+                onDismiss = { showPlaylistSortOverlay = false }
             )
         }
 
@@ -1239,6 +1424,7 @@ private fun HomeScreen(
     isLoading: Boolean,
     recentlyPlayed: List<MediaCardItem>,
     playlists: List<MediaCardItem>,
+    pinnedPlaylistIds: Set<String> = emptySet(),
     albums: List<MediaCardItem>,
     onItemClick: (MediaCardItem) -> Unit
 ) {
@@ -1261,7 +1447,12 @@ private fun HomeScreen(
         }
         if (playlists.isNotEmpty()) {
             item {
-                MediaCardRowSection(stringResource(R.string.section_synced_playlists), playlists, onItemClick)
+                MediaCardRowSection(
+                    title = stringResource(R.string.section_synced_playlists),
+                    items = playlists,
+                    onItemClick = onItemClick,
+                    pinnedIds = pinnedPlaylistIds
+                )
             }
         }
         if (albums.isNotEmpty()) {
@@ -1285,7 +1476,8 @@ private fun HomeScreen(
 private fun MediaCardRowSection(
     title: String,
     items: List<MediaCardItem>,
-    onItemClick: (MediaCardItem) -> Unit
+    onItemClick: (MediaCardItem) -> Unit,
+    pinnedIds: Set<String> = emptySet()
 ) {
     Column {
         Text(
@@ -1300,7 +1492,11 @@ private fun MediaCardRowSection(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
         ) {
             items(items, key = { "${it.rawType}_${it.id}" }) { item ->
-                MediaCard(item = item, onClick = { onItemClick(item) })
+                MediaCard(
+                    item = item,
+                    isPinned = pinnedIds.contains(item.id),
+                    onClick = { onItemClick(item) }
+                )
             }
         }
     }
@@ -1313,6 +1509,7 @@ private fun MediaCardRowSection(
 @Composable
 private fun MediaCard(
     item: MediaCardItem,
+    isPinned: Boolean = false,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -1361,6 +1558,24 @@ private fun MediaCard(
                     modifier = Modifier.size(48.dp)
                 )
             }
+            if (isPinned) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PushPin,
+                        contentDescription = null,
+                        tint = ApplePink,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(10.dp))
         Text(
@@ -1386,7 +1601,10 @@ private fun MediaCard(
 @Composable
 private fun PlaylistsGridScreen(
     playlists: List<MediaCardItem>,
+    pinnedPlaylistIds: Set<String> = emptySet(),
+    sortMode: PlaylistSortMode = PlaylistSortMode.DEFAULT,
     isLoading: Boolean,
+    onOpenSortPicker: () -> Unit = {},
     onItemClick: (MediaCardItem) -> Unit
 ) {
     Column(
@@ -1394,13 +1612,27 @@ private fun PlaylistsGridScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 22.dp)
     ) {
-        Text(
-            text = stringResource(R.string.section_synced_playlists_count, playlists.size),
-            color = TextPrimary,
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 14.dp, bottom = 10.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.section_synced_playlists_count, playlists.size),
+                color = TextPrimary,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            TvActionButton(
+                text = stringResource(R.string.btn_sort, stringResource(sortMode.labelRes)),
+                icon = Icons.AutoMirrored.Filled.Sort,
+                primary = false,
+                onClick = onOpenSortPicker
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
         if (isLoading && playlists.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Color.White)
@@ -1413,7 +1645,11 @@ private fun PlaylistsGridScreen(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
             ) {
                 items(playlists, key = { it.id }) { pl ->
-                    MediaCard(item = pl, onClick = { onItemClick(pl) })
+                    MediaCard(
+                        item = pl,
+                        isPinned = pinnedPlaylistIds.contains(pl.id),
+                        onClick = { onItemClick(pl) }
+                    )
                 }
             }
         }
@@ -1776,6 +2012,10 @@ private fun CollectionDetailScreen(
     onPlayAll: () -> Unit,
     onShowCompleteAlbum: (() -> Unit)? = null,
     onArtistClick: (String) -> Unit,
+    isPinned: Boolean = false,
+    onTogglePin: (() -> Unit)? = null,
+    trackSortMode: TrackSortMode? = null,
+    onOpenTrackSort: (() -> Unit)? = null,
     favoriteSongIds: Set<String> = emptySet(),
     onToggleFavorite: (TrackItem) -> Unit = {},
     onAddToPlaylist: (TrackItem) -> Unit = {},
@@ -1848,6 +2088,23 @@ private fun CollectionDetailScreen(
                             text = stringResource(R.string.btn_show_full_album),
                             primary = false,
                             onClick = onShowCompleteAlbum
+                        )
+                    }
+                    if (trackSortMode != null && onOpenTrackSort != null) {
+                        TvActionButton(
+                            text = stringResource(R.string.btn_sort, stringResource(trackSortMode.labelRes)),
+                            icon = Icons.AutoMirrored.Filled.Sort,
+                            primary = false,
+                            onClick = onOpenTrackSort
+                        )
+                    }
+                    if (onTogglePin != null) {
+                        TvActionButton(
+                            text = stringResource(if (isPinned) R.string.btn_unpin_playlist else R.string.btn_pin_playlist),
+                            icon = Icons.Filled.PushPin,
+                            iconTintOverride = if (isPinned) ApplePink else null,
+                            primary = false,
+                            onClick = onTogglePin
                         )
                     }
                     if (collection.type == "album" && collection.subtitle.isNotBlank()) {
@@ -1989,8 +2246,17 @@ private fun TrackRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (isFavorite) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Filled.Star,
+                    contentDescription = null,
+                    tint = ApplePink,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
             if (track.durationMs > 0) {
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = formatTime(track.durationMs / 1000.0),
                     color = subColor,
@@ -1999,27 +2265,61 @@ private fun TrackRow(
             }
         }
 
-        if (onToggleFavorite != null) {
-            TvIconButton(
-                icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                contentDescription = stringResource(if (isFavorite) R.string.btn_favorited else R.string.btn_favorite),
-                iconTintOverride = if (isFavorite) ApplePink else null,
-                onClick = onToggleFavorite
-            )
-        }
-        if (onAddToPlaylist != null) {
-            TvIconButton(
-                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                contentDescription = stringResource(R.string.btn_add_to_playlist),
-                onClick = onAddToPlaylist
-            )
-        }
-        if (onArtistClick != null && track.artist.isNotBlank()) {
-            TvIconButton(
-                icon = Icons.Filled.Person,
-                contentDescription = stringResource(R.string.cd_go_to_artist, track.artist),
-                onClick = onArtistClick
-            )
+        val hasActions = onToggleFavorite != null || onAddToPlaylist != null || (onArtistClick != null && track.artist.isNotBlank())
+        if (hasActions) {
+            var menuExpanded by remember { mutableStateOf(false) }
+            Box {
+                TvIconButton(
+                    icon = Icons.Filled.MoreHoriz,
+                    contentDescription = stringResource(R.string.cd_track_more),
+                    onClick = { menuExpanded = true }
+                )
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = Color(0xF21C1C22),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .width(220.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        if (onToggleFavorite != null) {
+                            TrackMenuActionRow(
+                                icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                label = stringResource(if (isFavorite) R.string.btn_favorited else R.string.btn_favorite),
+                                iconTintOverride = if (isFavorite) ApplePink else null,
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleFavorite()
+                                }
+                            )
+                        }
+                        if (onAddToPlaylist != null) {
+                            TrackMenuActionRow(
+                                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                label = stringResource(R.string.btn_add_to_playlist),
+                                onClick = {
+                                    menuExpanded = false
+                                    onAddToPlaylist()
+                                }
+                            )
+                        }
+                        if (onArtistClick != null && track.artist.isNotBlank()) {
+                            TrackMenuActionRow(
+                                icon = Icons.Filled.Person,
+                                label = stringResource(R.string.btn_go_to_artist),
+                                onClick = {
+                                    menuExpanded = false
+                                    onArtistClick()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -2130,6 +2430,7 @@ private fun NowPlayingScreen(
     onPrevious: () -> Unit,
     onSeekTo: (Double) -> Unit,
     onArtistClick: (String) -> Unit,
+    onAlbumClick: (String) -> Unit = {},
     isFavorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
     onAddToPlaylist: () -> Unit = {}
@@ -2189,6 +2490,14 @@ private fun NowPlayingScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 if (playback.artist.isNotBlank()) {
                     ArtistGlassChip(name = playback.artist, onClick = { onArtistClick(playback.artist) })
+                }
+                if (playback.album.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ArtistGlassChip(
+                        name = playback.album,
+                        icon = Icons.Filled.Album,
+                        onClick = { onAlbumClick(playback.album) }
+                    )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 LinearProgressIndicator(
@@ -2330,13 +2639,11 @@ private fun NowPlayingScreen(
                 )
             }
             if (playback.album.isNotBlank()) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = playback.album,
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                Spacer(modifier = Modifier.height(8.dp))
+                ArtistGlassChip(
+                    name = playback.album,
+                    icon = Icons.Filled.Album,
+                    onClick = { onAlbumClick(playback.album) }
                 )
             }
 
@@ -2430,6 +2737,7 @@ private fun NowPlayingScreen(
 @Composable
 private fun ArtistGlassChip(
     name: String,
+    icon: ImageVector = Icons.Filled.Person,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -2456,7 +2764,7 @@ private fun ArtistGlassChip(
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
         Icon(
-            imageVector = Icons.Filled.Person,
+            imageVector = icon,
             contentDescription = null,
             tint = inkColor,
             modifier = Modifier.size(16.dp)
@@ -3601,5 +3909,280 @@ private fun AboutKeyValueRow(label: String, value: String) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun TrackMenuActionRow(
+    icon: ImageVector,
+    label: String,
+    iconTintOverride: Color? = null,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val bgColor = if (focused) FocusPillWhite else Color.Transparent
+    val inkColor = if (focused) FocusInkDark else TextPrimary
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .frostedGlass(shape = RoundedCornerShape(10.dp), color = bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTintOverride ?: inkColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = label,
+            color = inkColor,
+            fontSize = 14.sp,
+            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun TrackSortOverlay(
+    currentMode: TrackSortMode,
+    onSelectMode: (TrackSortMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val initialFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            initialFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(460.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color(0xE61C1C20)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 26.dp, vertical = 22.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.track_sort_title),
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.track_sort_subtitle),
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TrackSortMode.entries.forEach { mode ->
+                    val isSelected = mode == currentMode
+                    var focused by remember { mutableStateOf(false) }
+                    val scale by animateFloatAsState(
+                        targetValue = if (focused) 1.03f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "trackSortOptionScale"
+                    )
+                    val rowBg = when {
+                        focused -> FocusPillWhite
+                        isSelected -> Color.White.copy(alpha = 0.18f)
+                        else -> Color.White.copy(alpha = 0.08f)
+                    }
+                    val inkColor = if (focused) FocusInkDark else TextPrimary
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(scale)
+                            .then(if (isSelected) Modifier.focusRequester(initialFocusRequester) else Modifier)
+                            .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelectMode(mode) }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 13.dp)
+                    ) {
+                        Text(
+                            text = stringResource(mode.labelRes),
+                            color = inkColor,
+                            fontSize = 16.sp,
+                            fontWeight = if (focused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = if (focused) FocusInkDark else ApplePink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TvActionButton(
+                    text = stringResource(R.string.cancel),
+                    primary = false,
+                    onClick = onDismiss
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistSortOverlay(
+    currentMode: PlaylistSortMode,
+    onSelectMode: (PlaylistSortMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val initialFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try {
+            initialFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(460.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color(0xE61C1C20)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 26.dp, vertical = 22.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.sort_title),
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.sort_subtitle),
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlaylistSortMode.entries.forEach { mode ->
+                    val isSelected = mode == currentMode
+                    var focused by remember { mutableStateOf(false) }
+                    val scale by animateFloatAsState(
+                        targetValue = if (focused) 1.03f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "sortOptionScale"
+                    )
+                    val rowBg = when {
+                        focused -> FocusPillWhite
+                        isSelected -> Color.White.copy(alpha = 0.18f)
+                        else -> Color.White.copy(alpha = 0.08f)
+                    }
+                    val inkColor = if (focused) FocusInkDark else TextPrimary
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(scale)
+                            .then(if (isSelected) Modifier.focusRequester(initialFocusRequester) else Modifier)
+                            .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelectMode(mode) }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 13.dp)
+                    ) {
+                        Text(
+                            text = stringResource(mode.labelRes),
+                            color = inkColor,
+                            fontSize = 16.sp,
+                            fontWeight = if (focused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = if (focused) FocusInkDark else ApplePink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TvActionButton(
+                    text = stringResource(R.string.cancel),
+                    primary = false,
+                    onClick = onDismiss
+                )
+            }
+        }
     }
 }

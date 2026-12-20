@@ -28,7 +28,9 @@ data class MediaCardItem(
     val title: String,
     val subtitle: String,
     val artworkUrl: String,
-    val canEdit: Boolean = false
+    val canEdit: Boolean = false,
+    val dateAdded: String = "",
+    val lastModifiedDate: String = ""
 )
 
 data class TrackItem(
@@ -538,6 +540,34 @@ class AppleMusicApiClient {
         return null
     }
 
+    suspend fun findAlbumByName(
+        albumName: String,
+        artistName: String,
+        creds: AuthCredentials
+    ): MediaCardItem? {
+        val cleanedAlbum = albumName.trim()
+        if (cleanedAlbum.isBlank()) return null
+
+        suspend fun queryAlbum(term: String): MediaCardItem? {
+            val encoded = URLEncoder.encode(term, "UTF-8")
+            val path = "/v1/catalog/${creds.storefront}/search?term=$encoded&types=albums&limit=5"
+            val json = getJson(path, creds) ?: return null
+            val list = parseCardArray(
+                json.optJSONObject("results")?.optJSONObject("albums")?.optJSONArray("data"),
+                defaultType = "album"
+            )
+            return list.firstOrNull {
+                it.title.equals(cleanedAlbum, ignoreCase = true) &&
+                    (artistName.isBlank() || it.subtitle.contains(artistName.trim(), ignoreCase = true))
+            } ?: list.firstOrNull {
+                it.title.equals(cleanedAlbum, ignoreCase = true)
+            } ?: list.firstOrNull()
+        }
+
+        val combined = listOf(cleanedAlbum, artistName.trim()).filter { it.isNotBlank() }.joinToString(" ")
+        return queryAlbum(combined) ?: if (artistName.isNotBlank()) queryAlbum(cleanedAlbum) else null
+    }
+
     suspend fun searchCatalog(query: String, creds: AuthCredentials): SearchResults {
         if (query.isBlank()) return SearchResults()
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")
@@ -609,6 +639,8 @@ class AppleMusicApiClient {
                 .ifBlank { attrs.optJSONObject("description")?.optString("short").orEmpty() }
             val artworkUrl = resolveArtwork(attrs.optJSONObject("artwork"), 300)
             val canEdit = attrs.optBoolean("canEdit", false)
+            val dateAdded = attrs.optString("dateAdded")
+            val lastModifiedDate = attrs.optString("lastModifiedDate")
 
             list.add(
                 MediaCardItem(
@@ -618,7 +650,9 @@ class AppleMusicApiClient {
                     title = title,
                     subtitle = subtitle,
                     artworkUrl = artworkUrl,
-                    canEdit = canEdit
+                    canEdit = canEdit,
+                    dateAdded = dateAdded,
+                    lastModifiedDate = lastModifiedDate
                 )
             )
         }

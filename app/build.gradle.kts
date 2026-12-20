@@ -11,8 +11,8 @@ android {
         applicationId = "tw.teddream.dreammusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 43
-        versionName = "2.11.0"
+        versionCode = 47
+        versionName = "2.12.2"
     }
 
     buildTypes {

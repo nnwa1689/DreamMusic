@@ -173,4 +173,28 @@
     <string name="toast_favorited">已加入喜好項目</string>
     <string name="toast_unfavorited">已取消喜好項目</string>
     <string name="toast_favorite_failed">更新喜好項目失敗</string>
+
+    <!-- Playlist Sort, Pin, Track Menu & Album Link -->
+    <string name="btn_sort">排序：%1$s</string>
+    <string name="sort_title">播放清單排序</string>
+    <string name="sort_subtitle">已釘選的播放清單將固定顯示於最前方</string>
+    <string name="sort_default">預設順序</string>
+    <string name="sort_recently_updated">最近更新</string>
+    <string name="sort_recently_added">最新加入</string>
+    <string name="sort_name_asc">名稱 (A–Z)</string>
+    <string name="sort_name_desc">名稱 (Z–A)</string>
+    <string name="btn_pin_playlist">釘選置頂</string>
+    <string name="btn_unpin_playlist">取消釘選</string>
+    <string name="toast_playlist_pinned">已釘選至最前方</string>
+    <string name="toast_playlist_unpinned">已取消釘選</string>
+    <string name="cd_track_more">更多選項</string>
+    <string name="track_menu_title">歌曲選項</string>
+    <string name="toast_album_not_found">找不到此專輯頁面</string>
+    <string name="track_sort_title">歌曲排序</string>
+    <string name="track_sort_subtitle">全部播放與點播佇列將依照所選順序播放</string>
+    <string name="track_sort_default">預設順序</string>
+    <string name="track_sort_reverse">倒序 / 最新加入</string>
+    <string name="track_sort_title_asc">歌名 (A–Z)</string>
+    <string name="track_sort_artist_asc">藝人 (A–Z)</string>
+    <string name="track_sort_favorites">喜好項目優先</string>
 </resources>
