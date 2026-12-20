@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- teddream.tw Bauhaus monochrome family style: bold geometric "D." centered in 66dp safe circle -->
+    <group android:translateX="-1.0">
+        <!-- Geometric bold D (evenOdd cutout for uniform 9.5 stroke weight) -->
+        <path
+            android:fillColor="#000000"
+            android:fillType="evenOdd"
+            android:pathData="M30,33 L43,33 A21,21 0 0,1 43,75 L30,75 Z M39.5,42.5 L43,42.5 A11.5,11.5 0 0,1 43,65.5 L39.5,65.5 Z" />
+
+        <!-- Signature teddream.tw solid circular dot aligned to baseline -->
+        <path
+            android:fillColor="#000000"
+            android:pathData="M73.5,62 A6.5,6.5 0 1,0 73.5,75 A6.5,6.5 0 1,0 73.5,62 Z" />
+    </group>
+</vector>

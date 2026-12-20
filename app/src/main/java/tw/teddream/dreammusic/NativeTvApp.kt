@@ -1,0 +1,2490 @@
+package tw.teddream.dreammusic
+
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val BgDark = Color(0xFF0C0C0E)
+private val ApplePink = Color(0xFFFA243C)
+private val FocusPillWhite = Color(0xF2F5F5F7)
+private val FocusInkDark = Color(0xFF141416)
+private val FrostedPanelDark = Color(0xA61C1C1E)
+private val FrostedItemDark = Color(0x73222226)
+private val TextPrimary = Color(0xFFFFFFFF)
+private val TextSecondary = Color(0xFFA8A8B3)
+
+private val GenSenRoundedFont = FontFamily(
+    Font(R.font.gensen_medium, FontWeight.Normal),
+    Font(R.font.gensen_medium, FontWeight.Medium),
+    Font(R.font.gensen_bold, FontWeight.SemiBold),
+    Font(R.font.gensen_bold, FontWeight.Bold)
+)
+
+/**
+ * Clean borderless frosted glass surface (no gradients, no white borders).
+ */
+private fun Modifier.frostedGlass(
+    shape: Shape,
+    color: Color
+): Modifier = this
+    .clip(shape)
+    .background(color)
+
+enum class TvTab(val label: String, val icon: ImageVector) {
+    SEARCH("搜尋", Icons.Filled.Search),
+    HOME("首頁", Icons.Filled.Home),
+    PLAYLISTS("播放清單", Icons.AutoMirrored.Filled.QueueMusic),
+    LIBRARY("資料庫", Icons.Filled.LibraryMusic),
+    NOW_PLAYING("正在播放", Icons.Filled.MusicNote)
+}
+
+@Composable
+fun NativeTvApp(
+    playbackStateFlow: StateFlow<PlaybackUiState>,
+    playbackTimeSecFlow: StateFlow<Double>,
+    authCredentialsFlow: StateFlow<AuthCredentials>,
+    apiClient: AppleMusicApiClient,
+    onPlayItem: (type: String, id: String, startIndex: Int) -> Unit,
+    onPlaySongs: (ids: List<String>, startIndex: Int, fallbackType: String, fallbackCollectionId: String, fallbackLibId: String) -> Unit,
+    onRegisterClearPending: (() -> Unit) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeekTo: (Double) -> Unit,
+    onRefreshCredentials: () -> Unit,
+    onSwitchToWebView: () -> Unit,
+    onLogout: () -> Unit,
+    onExitApp: () -> Unit,
+    onRegisterBackHandler: ((() -> Boolean)?) -> Unit
+) {
+    val playback by playbackStateFlow.collectAsState()
+    val creds by authCredentialsFlow.collectAsState()
+    val scope = rememberCoroutineScope()
+
+    var currentTab by remember { mutableStateOf(TvTab.HOME) }
+    var selectedArtist by remember { mutableStateOf<ArtistItem?>(null) }
+    var selectedCollection by remember { mutableStateOf<MediaCardItem?>(null) }
+    var showAllAlbumsGrid by remember { mutableStateOf(false) }
+    var sidebarCollapsed by remember { mutableStateOf(false) }
+    var isSidebarFocused by remember { mutableStateOf(false) }
+    val sidebarFocusRequester = remember { FocusRequester() }
+
+    var isLoadingData by remember { mutableStateOf(false) }
+    var recentlyPlayed by remember { mutableStateOf<List<MediaCardItem>>(emptyList()) }
+    var playlists by remember { mutableStateOf<List<MediaCardItem>>(emptyList()) }
+    var libraryArtists by remember { mutableStateOf<List<ArtistItem>>(emptyList()) }
+    var libraryAlbums by remember { mutableStateOf<List<MediaCardItem>>(emptyList()) }
+    var librarySongs by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+
+    var artistDetail by remember { mutableStateOf(ArtistDetail()) }
+    var isLoadingArtist by remember { mutableStateOf(false) }
+
+    var collectionTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var isLoadingTracks by remember { mutableStateOf(false) }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf(SearchResults()) }
+    var isSearching by remember { mutableStateOf(false) }
+
+    var showLyrics by remember { mutableStateOf(false) }
+    var lyricsTrackKey by remember { mutableStateOf("") }
+    var lyricsLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var isLoadingLyrics by remember { mutableStateOf(false) }
+
+    var pendingPlayId by remember { mutableStateOf<String?>(null) }
+    var pendingPlayLabel by remember { mutableStateOf<String?>(null) }
+    var pendingOriginKey by remember { mutableStateOf("") }
+
+    fun triggerPlayItem(type: String, id: String, startIndex: Int, label: String) {
+        pendingPlayId = id
+        pendingPlayLabel = label
+        pendingOriginKey = "${playback.songId}|${playback.title}|${playback.isPlaying}"
+        onPlayItem(type, id, startIndex)
+    }
+
+    fun triggerPlaySongs(
+        ids: List<String>,
+        startIndex: Int,
+        label: String,
+        fallbackType: String = "",
+        fallbackCollectionId: String = "",
+        fallbackLibId: String = ""
+    ) {
+        pendingPlayId = ids.getOrNull(startIndex) ?: fallbackLibId
+        pendingPlayLabel = label
+        pendingOriginKey = "${playback.songId}|${playback.title}|${playback.isPlaying}"
+        onPlaySongs(ids, startIndex, fallbackType, fallbackCollectionId, fallbackLibId)
+    }
+
+    LaunchedEffect(Unit) {
+        onRegisterClearPending {
+            pendingPlayId = null
+            pendingPlayLabel = null
+        }
+    }
+
+    LaunchedEffect(pendingPlayLabel, playback.songId, playback.title, playback.isPlaying) {
+        if (pendingPlayLabel != null) {
+            val currentKey = "${playback.songId}|${playback.title}|${playback.isPlaying}"
+            if (playback.isPlaying && currentKey != pendingOriginKey) {
+                pendingPlayId = null
+                pendingPlayLabel = null
+            }
+        }
+    }
+
+    LaunchedEffect(pendingPlayLabel) {
+        if (pendingPlayLabel != null) {
+            delay(15000L)
+            pendingPlayId = null
+            pendingPlayLabel = null
+        }
+    }
+
+    LaunchedEffect(showLyrics, playback.songId, playback.title, playback.artist, creds.isAuthorized) {
+        val trackKey = "${playback.songId}|${playback.title}|${playback.artist}"
+        val hasTrackInfo = playback.songId.isNotBlank() || playback.title.isNotBlank()
+        if (showLyrics && creds.isAuthorized && hasTrackInfo && trackKey != lyricsTrackKey) {
+            lyricsTrackKey = trackKey
+            lyricsLines = emptyList()
+            isLoadingLyrics = true
+            lyricsLines = apiClient.getSongLyrics(
+                songId = playback.songId,
+                title = playback.title,
+                artist = playback.artist,
+                creds = creds
+            )
+            isLoadingLyrics = false
+        }
+    }
+
+    fun loadAllUserData() {
+        if (!creds.isAuthorized) return
+        scope.launch {
+            isLoadingData = true
+            val recentDef = async { apiClient.getRecentlyPlayed(creds) }
+            val playlistsDef = async { apiClient.getLibraryPlaylists(creds) }
+            val artistsDef = async { apiClient.getLibraryArtists(creds) }
+            val albumsDef = async { apiClient.getLibraryAlbums(creds) }
+            val songsDef = async { apiClient.getLibrarySongs(creds) }
+
+            recentlyPlayed = recentDef.await()
+            playlists = playlistsDef.await()
+            libraryArtists = artistsDef.await()
+            libraryAlbums = albumsDef.await()
+            librarySongs = songsDef.await()
+            isLoadingData = false
+        }
+    }
+
+    fun openArtist(artist: ArtistItem) {
+        selectedCollection = null
+        selectedArtist = artist
+        artistDetail = ArtistDetail()
+        scope.launch {
+            isLoadingArtist = true
+            artistDetail = apiClient.getArtistDetail(artist, creds)
+            isLoadingArtist = false
+        }
+    }
+
+    fun openArtistByName(artistName: String) {
+        val trimmed = artistName.trim()
+        if (trimmed.isBlank()) return
+        val cached = libraryArtists.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+        if (cached != null) {
+            openArtist(cached)
+            return
+        }
+        selectedCollection = null
+        selectedArtist = ArtistItem(id = "", catalogId = "", name = trimmed, artworkUrl = "")
+        artistDetail = ArtistDetail()
+        scope.launch {
+            isLoadingArtist = true
+            val resolved = apiClient.findArtistByName(trimmed, creds)
+            if (resolved != null) {
+                selectedArtist = resolved
+                artistDetail = apiClient.getArtistDetail(resolved, creds)
+            }
+            isLoadingArtist = false
+        }
+    }
+
+    fun openCollection(item: MediaCardItem) {
+        if (item.type == "station" || item.type == "song") {
+            triggerPlayItem(item.type, item.id, 0, item.title)
+            currentTab = TvTab.NOW_PLAYING
+            return
+        }
+        selectedCollection = item
+        collectionTracks = emptyList()
+        scope.launch {
+            isLoadingTracks = true
+            collectionTracks = apiClient.getCollectionTracks(item, creds)
+            isLoadingTracks = false
+        }
+    }
+
+    LaunchedEffect(creds.isAuthorized, creds.musicUserToken) {
+        if (creds.isAuthorized) {
+            loadAllUserData()
+        } else {
+            recentlyPlayed = emptyList()
+            playlists = emptyList()
+            libraryArtists = emptyList()
+            libraryAlbums = emptyList()
+            librarySongs = emptyList()
+            selectedArtist = null
+            selectedCollection = null
+            showAllAlbumsGrid = false
+            artistDetail = ArtistDetail()
+            collectionTracks = emptyList()
+            searchResults = SearchResults()
+            lyricsLines = emptyList()
+            lyricsTrackKey = ""
+            showLyrics = false
+            pendingPlayId = null
+            pendingPlayLabel = null
+        }
+    }
+
+    LaunchedEffect(selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused) {
+        onRegisterBackHandler {
+            when {
+                selectedCollection != null -> {
+                    selectedCollection = null
+                    true
+                }
+                selectedArtist != null -> {
+                    selectedArtist = null
+                    true
+                }
+                showAllAlbumsGrid -> {
+                    showAllAlbumsGrid = false
+                    true
+                }
+                currentTab == TvTab.NOW_PLAYING && showLyrics -> {
+                    showLyrics = false
+                    true
+                }
+                currentTab != TvTab.HOME -> {
+                    currentTab = TvTab.HOME
+                    true
+                }
+                !isSidebarFocused -> {
+                    try { sidebarFocusRequester.requestFocus() } catch (_: Exception) {}
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    val isNowPlayingFull = currentTab == TvTab.NOW_PLAYING && selectedCollection == null && selectedArtist == null && !showAllAlbumsGrid
+
+    CompositionLocalProvider(
+        LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = GenSenRoundedFont)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BgDark)
+        ) {
+        // Full-screen translucent album artwork backdrop (lightweight 240x240 source for fast GPU blur)
+        if (playback.artworkUrl.isNotBlank()) {
+            val backdropUrl = remember(playback.artworkUrl) {
+                playback.artworkUrl.replace("600x600", "240x240")
+            }
+            val blurRadius = when {
+                isNowPlayingFull && showLyrics -> 28.dp
+                isNowPlayingFull -> 20.dp
+                else -> 24.dp
+            }
+            val scrimColor = when {
+                isNowPlayingFull && showLyrics -> Color(0x66000000)
+                isNowPlayingFull -> Color(0x56000000)
+                else -> Color(0xB80A0A0E)
+            }
+            AsyncImage(
+                model = backdropUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(1.06f)
+                    .blur(blurRadius)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scrimColor)
+            )
+            // Very subtle light-gray matte veil over the blurred album cover
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (isNowPlayingFull) Color(0x1AE5E5EA) else Color(0x0EE5E5EA)
+                    )
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(BgDark)
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Left Apple TV Collapsible Floating Frosted Sidebar
+            Sidebar(
+                currentTab = currentTab,
+                hasCollectionOpen = selectedCollection != null || selectedArtist != null || showAllAlbumsGrid,
+                collapsed = sidebarCollapsed,
+                sidebarFocusRequester = sidebarFocusRequester,
+                onSidebarFocusChanged = { hasFocus -> isSidebarFocused = hasFocus },
+                onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
+                onSelectTab = { tab ->
+                    selectedCollection = null
+                    selectedArtist = null
+                    showAllAlbumsGrid = false
+                    currentTab = tab
+                },
+                onRefresh = {
+                    onRefreshCredentials()
+                    loadAllUserData()
+                },
+                onSwitchToWebView = onSwitchToWebView,
+                onLogout = onLogout,
+                onExitApp = onExitApp
+            )
+
+            // Main Content + Bottom Floating Frosted Mini-Player
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    if (!creds.isAuthorized) {
+                        AuthRequiredView(
+                            hasDevToken = creds.developerToken.isNotBlank(),
+                            onOpenWebLogin = onSwitchToWebView,
+                            onRetrySync = onRefreshCredentials
+                        )
+                    } else if (selectedCollection != null) {
+                        CollectionDetailScreen(
+                            collection = selectedCollection!!,
+                            tracks = collectionTracks,
+                            isLoading = isLoadingTracks,
+                            loadingTrackId = pendingPlayId,
+                            onBack = { selectedCollection = null },
+                            onPlayAll = {
+                                triggerPlayItem(selectedCollection!!.type, selectedCollection!!.id, 0, selectedCollection!!.title)
+                            },
+                            onShowCompleteAlbum = if (selectedCollection!!.rawType == "library-albums" || selectedCollection!!.id.startsWith("l.")) {
+                                {
+                                    val libId = selectedCollection!!.id
+                                    scope.launch {
+                                        isLoadingTracks = true
+                                        val fullAlbum = apiClient.getCatalogAlbumForLibraryAlbum(libId, creds)
+                                        if (fullAlbum != null) {
+                                            selectedCollection = fullAlbum
+                                            collectionTracks = apiClient.getCollectionTracks(fullAlbum, creds)
+                                        }
+                                        isLoadingTracks = false
+                                    }
+                                }
+                            } else null,
+                            onArtistClick = ::openArtistByName,
+                            onPlayTrackAt = { idx ->
+                                val track = collectionTracks.getOrNull(idx)
+                                val trackIds = collectionTracks.map { it.playId }
+                                if (trackIds.isNotEmpty()) {
+                                    triggerPlaySongs(
+                                        ids = trackIds,
+                                        startIndex = idx,
+                                        label = track?.title ?: selectedCollection!!.title,
+                                        fallbackType = selectedCollection!!.type,
+                                        fallbackCollectionId = selectedCollection!!.id,
+                                        fallbackLibId = track?.id.orEmpty()
+                                    )
+                                } else {
+                                    triggerPlayItem(selectedCollection!!.type, selectedCollection!!.id, idx, selectedCollection!!.title)
+                                }
+                            }
+                        )
+                    } else if (selectedArtist != null) {
+                        ArtistDetailScreen(
+                            artist = selectedArtist!!,
+                            detail = artistDetail,
+                            isLoading = isLoadingArtist,
+                            loadingTrackId = pendingPlayId,
+                            onBack = { selectedArtist = null },
+                            onAlbumClick = ::openCollection,
+                            onTopSongClick = { idx ->
+                                val ids = artistDetail.topSongs.map { it.playId }
+                                val title = artistDetail.topSongs.getOrNull(idx)?.title ?: selectedArtist!!.name
+                                if (ids.isNotEmpty()) triggerPlaySongs(ids, idx, title)
+                            }
+                        )
+                    } else if (showAllAlbumsGrid) {
+                        AllAlbumsGridScreen(
+                            albums = libraryAlbums,
+                            isLoading = isLoadingData,
+                            onBack = { showAllAlbumsGrid = false },
+                            onAlbumClick = ::openCollection
+                        )
+                    } else {
+                        when (currentTab) {
+                            TvTab.HOME -> HomeScreen(
+                                isLoading = isLoadingData,
+                                recentlyPlayed = recentlyPlayed,
+                                playlists = playlists,
+                                albums = libraryAlbums,
+                                onItemClick = ::openCollection
+                            )
+                            TvTab.PLAYLISTS -> PlaylistsGridScreen(
+                                playlists = playlists,
+                                isLoading = isLoadingData,
+                                onItemClick = ::openCollection
+                            )
+                            TvTab.LIBRARY -> LibraryScreen(
+                                artists = libraryArtists,
+                                albums = libraryAlbums,
+                                songs = librarySongs,
+                                isLoading = isLoadingData,
+                                loadingTrackId = pendingPlayId,
+                                onArtistClick = ::openArtist,
+                                onArtistNameClick = ::openArtistByName,
+                                onAlbumClick = ::openCollection,
+                                onOpenAllAlbums = { showAllAlbumsGrid = true },
+                                onSongClick = { idx ->
+                                    val ids = librarySongs.map { it.playId }
+                                    val track = librarySongs.getOrNull(idx)
+                                    triggerPlaySongs(
+                                        ids = ids,
+                                        startIndex = idx,
+                                        label = track?.title ?: "歌曲",
+                                        fallbackLibId = track?.id.orEmpty()
+                                    )
+                                }
+                            )
+                            TvTab.SEARCH -> SearchScreen(
+                                query = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                results = searchResults,
+                                isSearching = isSearching,
+                                loadingTrackId = pendingPlayId,
+                                onExecuteSearch = {
+                                    scope.launch {
+                                        isSearching = true
+                                        searchResults = apiClient.searchCatalog(searchQuery, creds)
+                                        isSearching = false
+                                    }
+                                },
+                                onArtistClick = ::openArtist,
+                                onArtistNameClick = ::openArtistByName,
+                                onSongClick = { song ->
+                                    triggerPlayItem("song", song.playId, 0, song.title)
+                                },
+                                onCollectionClick = ::openCollection
+                            )
+                            TvTab.NOW_PLAYING -> NowPlayingScreen(
+                                playback = playback,
+                                playbackTimeSecFlow = playbackTimeSecFlow,
+                                isBuffering = pendingPlayLabel != null,
+                                showLyrics = showLyrics,
+                                lyricsLines = lyricsLines,
+                                isLoadingLyrics = isLoadingLyrics,
+                                onToggleLyrics = { showLyrics = !showLyrics },
+                                onTogglePlayPause = onTogglePlayPause,
+                                onNext = onNext,
+                                onPrevious = onPrevious,
+                                onSeekTo = onSeekTo,
+                                onArtistClick = ::openArtistByName
+                            )
+                        }
+                    }
+
+                    // Frosted floating loading pill
+                    if (pendingPlayLabel != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(20.dp)
+                                .frostedGlass(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = FrostedPanelDark
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "正在載入：${pendingPlayLabel}",
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Bottom Floating Frosted Mini-Player Bar (shown on every screen except full Now Playing)
+                if (!isNowPlayingFull && (playback.title.isNotBlank() || pendingPlayLabel != null)) {
+                    MiniPlayerBar(
+                        playback = playback,
+                        pendingLabel = pendingPlayLabel,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onNext = onNext,
+                        onOpenLyrics = {
+                            selectedCollection = null
+                            selectedArtist = null
+                            showAllAlbumsGrid = false
+                            showLyrics = true
+                            currentTab = TvTab.NOW_PLAYING
+                        },
+                        onOpenNowPlaying = {
+                            selectedCollection = null
+                            selectedArtist = null
+                            showAllAlbumsGrid = false
+                            currentTab = TvTab.NOW_PLAYING
+                        }
+                    )
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun Sidebar(
+    currentTab: TvTab,
+    hasCollectionOpen: Boolean,
+    collapsed: Boolean,
+    sidebarFocusRequester: FocusRequester,
+    onSidebarFocusChanged: (Boolean) -> Unit,
+    onToggleCollapse: () -> Unit,
+    onSelectTab: (TvTab) -> Unit,
+    onRefresh: () -> Unit,
+    onSwitchToWebView: () -> Unit,
+    onLogout: () -> Unit,
+    onExitApp: () -> Unit
+) {
+    var clockText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (true) {
+            clockText = fmt.format(Date())
+            delay(30_000L)
+        }
+    }
+
+    val sidebarWidth by animateDpAsState(
+        targetValue = if (collapsed) 78.dp else 214.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "sidebarWidth"
+    )
+
+    Column(
+        modifier = Modifier
+            .width(sidebarWidth)
+            .fillMaxHeight()
+            .onFocusChanged { onSidebarFocusChanged(it.hasFocus) }
+            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)
+            .frostedGlass(
+                shape = RoundedCornerShape(24.dp),
+                color = FrostedPanelDark
+            )
+            .padding(horizontal = if (collapsed) 7.dp else 10.dp, vertical = 10.dp),
+        horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        if (!collapsed) {
+            // Apple TV style header: circular icon + app name + live clock
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFD9D9D9)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "D.",
+                        color = Color.Black,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "DreamMusic",
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1
+                )
+                Text(
+                    text = clockText,
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 12.sp
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 4.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFD9D9D9)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "D.",
+                    color = Color.Black,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        TvTab.entries.forEach { tab ->
+            SidebarItem(
+                label = tab.label,
+                icon = tab.icon,
+                selected = !hasCollectionOpen && currentTab == tab,
+                collapsed = collapsed,
+                modifier = if (tab == TvTab.HOME) Modifier.focusRequester(sidebarFocusRequester) else Modifier,
+                onClick = { onSelectTab(tab) }
+            )
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        if (!collapsed) {
+            Text(
+                text = "更多功能",
+                color = Color.White.copy(alpha = 0.42f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+            )
+        }
+
+        SidebarItem(
+            label = if (collapsed) "展開導覽列" else "摺疊導覽列",
+            icon = if (collapsed) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft,
+            selected = false,
+            collapsed = collapsed,
+            onClick = onToggleCollapse
+        )
+        SidebarItem(
+            label = "重新同步歌單",
+            icon = Icons.Filled.Refresh,
+            selected = false,
+            collapsed = collapsed,
+            onClick = onRefresh
+        )
+        SidebarItem(
+            label = "切換網頁版",
+            icon = Icons.Filled.Language,
+            selected = false,
+            collapsed = collapsed,
+            onClick = onSwitchToWebView
+        )
+        SidebarItem(
+            label = "登出帳號",
+            icon = Icons.AutoMirrored.Filled.Logout,
+            selected = false,
+            collapsed = collapsed,
+            onClick = onLogout
+        )
+        SidebarItem(
+            label = "停止並退出",
+            icon = Icons.Filled.PowerSettingsNew,
+            selected = false,
+            collapsed = collapsed,
+            onClick = onExitApp
+        )
+
+        if (!collapsed) {
+            val context = LocalContext.current
+            val versionName = remember(context) {
+                try {
+                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
+                } catch (_: Exception) {
+                    ""
+                }
+            }
+            if (versionName.isNotBlank()) {
+                Text(
+                    text = "v$versionName • teddream.tw 發想",
+                    color = Color.White.copy(alpha = 0.42f),
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp)
+                )
+            }
+            Text(
+                text = "Antigravity 開發",
+                color = Color.White.copy(alpha = 0.42f),
+                fontSize = 10.sp,
+                lineHeight = 13.sp,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SidebarItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    collapsed: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.04f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "sidebarScale"
+    )
+    val shape = if (collapsed) CircleShape else RoundedCornerShape(12.dp)
+
+    val bgColor = when {
+        focused -> FocusPillWhite
+        selected -> Color.White.copy(alpha = 0.14f)
+        else -> Color.Transparent
+    }
+    val iconCircleBg = when {
+        focused -> Color.Black.copy(alpha = 0.08f)
+        selected -> Color.White.copy(alpha = 0.16f)
+        else -> Color.White.copy(alpha = 0.10f)
+    }
+    val contentColor = when {
+        focused -> FocusInkDark
+        selected -> Color.White
+        else -> Color.White.copy(alpha = 0.80f)
+    }
+
+    if (collapsed) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier
+                .size(36.dp)
+                .scale(scale)
+                .frostedGlass(shape = CircleShape, color = if (focused || selected) bgColor else Color.White.copy(alpha = 0.08f))
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        return
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .frostedGlass(shape = shape, color = bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(iconCircleBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 14.sp,
+            fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AuthRequiredView(
+    hasDevToken: Boolean,
+    onOpenWebLogin: () -> Unit,
+    onRetrySync: () -> Unit
+) {
+    var timedOut by remember { mutableStateOf(false) }
+    var retryTick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(retryTick) {
+        timedOut = false
+        delay(60_000L)
+        timedOut = true
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(32.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(24.dp),
+                    color = FrostedPanelDark
+                )
+                .padding(36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (timedOut) {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = ApplePink,
+                    modifier = Modifier.size(44.dp)
+                )
+            } else {
+                CircularProgressIndicator(color = Color.White)
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = when {
+                    timedOut -> "無法連線至你的 Apple Music 帳號"
+                    hasDevToken -> "尚未登入 Apple Music，或正在讀取登入狀態…"
+                    else -> "正在連線至 Apple Music 服務…"
+                },
+                color = TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = if (timedOut) {
+                    "連線逾時（超過 1 分鐘），請嘗試重新登入或點擊下方重新偵測。"
+                } else {
+                    "若尚未登入過，請先切換到網頁版完成 Apple ID 登入，之後就會自動同步你的播放清單。"
+                },
+                color = TextSecondary,
+                fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                TvActionButton(
+                    text = if (timedOut) "重新登入" else "前往網頁版登入",
+                    primary = true,
+                    onClick = onOpenWebLogin
+                )
+                TvActionButton(
+                    text = "重新偵測登入",
+                    primary = false,
+                    onClick = {
+                        retryTick++
+                        onRetrySync()
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    isLoading: Boolean,
+    recentlyPlayed: List<MediaCardItem>,
+    playlists: List<MediaCardItem>,
+    albums: List<MediaCardItem>,
+    onItemClick: (MediaCardItem) -> Unit
+) {
+    if (isLoading && recentlyPlayed.isEmpty() && playlists.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color.White)
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp)
+    ) {
+        if (recentlyPlayed.isNotEmpty()) {
+            item {
+                MediaCardRowSection("最近播放", recentlyPlayed, onItemClick)
+            }
+        }
+        if (playlists.isNotEmpty()) {
+            item {
+                MediaCardRowSection("同步播放清單", playlists, onItemClick)
+            }
+        }
+        if (albums.isNotEmpty()) {
+            item {
+                MediaCardRowSection("資料庫專輯", albums, onItemClick)
+            }
+        }
+        if (recentlyPlayed.isEmpty() && playlists.isEmpty() && albums.isEmpty()) {
+            item {
+                Text(
+                    text = "目前尚無資料，請按左側「重新同步歌單」或切至網頁版確認登入狀態。",
+                    color = TextSecondary,
+                    fontSize = 16.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaCardRowSection(
+    title: String,
+    items: List<MediaCardItem>,
+    onItemClick: (MediaCardItem) -> Unit
+) {
+    Column {
+        Text(
+            text = title,
+            color = TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            items(items, key = { "${it.rawType}_${it.id}" }) { item ->
+                MediaCard(item = item, onClick = { onItemClick(item) })
+            }
+        }
+    }
+}
+
+/**
+ * Apple TV style clean borderless artwork card:
+ * Pure rounded artwork with smooth focus elevation & scale, title and subtitle floating below.
+ */
+@Composable
+private fun MediaCard(
+    item: MediaCardItem,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.06f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "cardScale"
+    )
+
+    Column(
+        modifier = Modifier
+            .width(156.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .size(156.dp)
+                .scale(scale)
+                .shadow(
+                    elevation = if (focused) 18.dp else 4.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    ambientColor = Color.Black,
+                    spotColor = Color.Black
+                )
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF222226)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (item.artworkUrl.isNotBlank()) {
+                AsyncImage(
+                    model = item.artworkUrl,
+                    contentDescription = item.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Album,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(48.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = item.title,
+            color = if (focused) Color.White else Color.White.copy(alpha = 0.88f),
+            fontSize = 14.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (item.subtitle.isNotBlank()) {
+            Text(
+                text = item.subtitle,
+                color = if (focused) Color.White.copy(alpha = 0.80f) else TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistsGridScreen(
+    playlists: List<MediaCardItem>,
+    isLoading: Boolean,
+    onItemClick: (MediaCardItem) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 22.dp)
+    ) {
+        Text(
+            text = "同步播放清單 (${playlists.size})",
+            color = TextPrimary,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 14.dp, bottom = 10.dp)
+        )
+        if (isLoading && playlists.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color.White)
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 164.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                items(playlists, key = { it.id }) { pl ->
+                    MediaCard(item = pl, onClick = { onItemClick(pl) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistRowSection(
+    title: String,
+    artists: List<ArtistItem>,
+    onArtistClick: (ArtistItem) -> Unit
+) {
+    Column {
+        Text(
+            text = title,
+            color = TextPrimary,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 14.dp, bottom = 6.dp)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            items(artists, key = { it.id }) { artist ->
+                ArtistCard(artist = artist, onClick = { onArtistClick(artist) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistCard(
+    artist: ArtistItem,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.06f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "artistScale"
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(124.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .size(112.dp)
+                .scale(scale)
+                .shadow(
+                    elevation = if (focused) 16.dp else 4.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black,
+                    spotColor = Color.Black
+                )
+                .clip(CircleShape)
+                .background(Color(0xFF222226)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (artist.artworkUrl.isNotBlank()) {
+                AsyncImage(
+                    model = artist.artworkUrl,
+                    contentDescription = artist.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Person,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(48.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = artist.name,
+            color = if (focused) Color.White else Color.White.copy(alpha = 0.85f),
+            fontSize = 14.sp,
+            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun ArtistDetailScreen(
+    artist: ArtistItem,
+    detail: ArtistDetail,
+    isLoading: Boolean,
+    loadingTrackId: String?,
+    onBack: () -> Unit,
+    onAlbumClick: (MediaCardItem) -> Unit,
+    onTopSongClick: (Int) -> Unit
+) {
+    val backFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(artist.id, artist.name) {
+        try { backFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 22.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, bottom = 14.dp)
+        ) {
+            TvIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                modifier = Modifier.focusRequester(backFocusRequester),
+                onClick = onBack
+            )
+            Spacer(modifier = Modifier.width(16.dp))
+            Box(
+                modifier = Modifier
+                    .size(84.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF222226)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (artist.artworkUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = artist.artworkUrl,
+                        contentDescription = artist.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(Icons.Filled.Person, null, tint = TextSecondary, modifier = Modifier.size(42.dp))
+                }
+            }
+            Spacer(modifier = Modifier.width(18.dp))
+            Column {
+                Text(
+                    text = artist.name,
+                    color = TextPrimary,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "藝人頁面 • ${detail.albums.size} 張專輯",
+                    color = TextSecondary,
+                    fontSize = 14.sp
+                )
+            }
+        }
+
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color.White)
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                if (detail.albums.isNotEmpty()) {
+                    item {
+                        MediaCardRowSection("專輯 (${detail.albums.size})", detail.albums, onAlbumClick)
+                    }
+                }
+                if (detail.topSongs.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "熱門歌曲",
+                            color = TextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    itemsIndexed(detail.topSongs, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
+                        TrackRow(
+                            index = idx + 1,
+                            track = track,
+                            isLoading = loadingTrackId != null && (loadingTrackId == track.playId || loadingTrackId == track.id),
+                            onClick = { onTopSongClick(idx) }
+                        )
+                    }
+                }
+                if (detail.albums.isEmpty() && detail.topSongs.isEmpty()) {
+                    item {
+                        Text("找不到此藝人的專輯或曲目", color = TextSecondary, fontSize = 16.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AllAlbumsGridScreen(
+    albums: List<MediaCardItem>,
+    isLoading: Boolean,
+    onBack: () -> Unit,
+    onAlbumClick: (MediaCardItem) -> Unit
+) {
+    val backFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        try { backFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 22.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 14.dp, bottom = 10.dp)
+        ) {
+            TvIconButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                modifier = Modifier.focusRequester(backFocusRequester),
+                onClick = onBack
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Text(
+                text = "完整專輯清單 (${albums.size})",
+                color = TextPrimary,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (isLoading && albums.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color.White)
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 164.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                items(albums, key = { it.id }) { album ->
+                    MediaCard(item = album, onClick = { onAlbumClick(album) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryScreen(
+    artists: List<ArtistItem>,
+    albums: List<MediaCardItem>,
+    songs: List<TrackItem>,
+    isLoading: Boolean,
+    loadingTrackId: String?,
+    onArtistClick: (ArtistItem) -> Unit,
+    onArtistNameClick: (String) -> Unit,
+    onAlbumClick: (MediaCardItem) -> Unit,
+    onOpenAllAlbums: () -> Unit,
+    onSongClick: (Int) -> Unit
+) {
+    if (isLoading && artists.isEmpty() && albums.isEmpty() && songs.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color.White)
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (artists.isNotEmpty()) {
+            item {
+                ArtistRowSection("已加入的藝人 (${artists.size})", artists, onArtistClick)
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+        if (albums.isNotEmpty()) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "已加入的專輯 (${albums.size})",
+                        color = TextPrimary,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TvActionButton(
+                        text = "完整專輯清單",
+                        primary = false,
+                        onClick = onOpenAllAlbums
+                    )
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+                ) {
+                    items(albums, key = { "${it.rawType}_${it.id}" }) { item ->
+                        MediaCard(item = item, onClick = { onAlbumClick(item) })
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+        item {
+            Text(
+                text = "已加入的歌曲 (${songs.size})",
+                color = TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
+        itemsIndexed(songs, key = { idx, s -> "${s.id}_$idx" }) { idx, track ->
+            TrackRow(
+                index = idx + 1,
+                track = track,
+                isLoading = loadingTrackId != null && (loadingTrackId == track.playId || loadingTrackId == track.id),
+                onClick = { onSongClick(idx) },
+                onArtistClick = { onArtistNameClick(track.artist) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CollectionDetailScreen(
+    collection: MediaCardItem,
+    tracks: List<TrackItem>,
+    isLoading: Boolean,
+    loadingTrackId: String?,
+    onBack: () -> Unit,
+    onPlayAll: () -> Unit,
+    onShowCompleteAlbum: (() -> Unit)? = null,
+    onArtistClick: (String) -> Unit,
+    onPlayTrackAt: (Int) -> Unit
+) {
+    val playAllFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(collection.id) {
+        try { playAllFocusRequester.requestFocus() } catch (_: Exception) {}
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp, vertical = 22.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(bottom = 18.dp)
+        ) {
+            TvIconButton(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = onBack)
+            Spacer(modifier = Modifier.width(16.dp))
+            Box(
+                modifier = Modifier
+                    .size(108.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF222226)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (collection.artworkUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = collection.artworkUrl,
+                        contentDescription = collection.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(Icons.Filled.Album, null, tint = TextSecondary, modifier = Modifier.size(44.dp))
+                }
+            }
+            Spacer(modifier = Modifier.width(18.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = collection.title,
+                    color = TextPrimary,
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (collection.subtitle.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = collection.subtitle,
+                        color = TextSecondary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvActionButton(
+                        text = "全部播放",
+                        primary = true,
+                        modifier = Modifier.focusRequester(playAllFocusRequester),
+                        onClick = onPlayAll
+                    )
+                    if (onShowCompleteAlbum != null) {
+                        TvActionButton(
+                            text = "顯示完整專輯",
+                            primary = false,
+                            onClick = onShowCompleteAlbum
+                        )
+                    }
+                    if (collection.type == "album" && collection.subtitle.isNotBlank()) {
+                        TvActionButton(
+                            text = "前往藝人",
+                            primary = false,
+                            onClick = { onArtistClick(collection.subtitle) }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color.White)
+            }
+        } else if (tracks.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("此清單沒有可顯示的曲目", color = TextSecondary, fontSize = 16.sp)
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(tracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
+                    TrackRow(
+                        index = idx + 1,
+                        track = track,
+                        isLoading = loadingTrackId != null && (loadingTrackId == track.playId || loadingTrackId == track.id),
+                        onClick = { onPlayTrackAt(idx) },
+                        onArtistClick = { onArtistClick(track.artist) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(
+    index: Int,
+    track: TrackItem,
+    isLoading: Boolean = false,
+    onClick: () -> Unit,
+    onArtistClick: (() -> Unit)? = null
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.015f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "trackScale"
+    )
+    val shape = RoundedCornerShape(12.dp)
+
+    val rowBg = when {
+        focused -> FocusPillWhite
+        isLoading -> Color.White.copy(alpha = 0.22f)
+        else -> FrostedItemDark
+    }
+    val titleColor = if (focused) FocusInkDark else TextPrimary
+    val subColor = if (focused) FocusInkDark.copy(alpha = 0.65f) else TextSecondary
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .weight(1f)
+                .scale(scale)
+                .frostedGlass(shape = shape, color = rowBg)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Box(
+                modifier = Modifier.width(34.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        color = if (focused) FocusInkDark else Color.White,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Text(
+                        text = index.toString(),
+                        color = subColor,
+                        fontSize = 14.sp,
+                        fontWeight = if (focused) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.08f)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (track.artworkUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = track.artworkUrl,
+                        contentDescription = track.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(Icons.Filled.MusicNote, null, tint = subColor, modifier = Modifier.size(22.dp))
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    color = titleColor,
+                    fontSize = 15.sp,
+                    fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" • "),
+                    color = subColor,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (track.durationMs > 0) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = formatTime(track.durationMs / 1000.0),
+                    color = subColor,
+                    fontSize = 13.sp
+                )
+            }
+        }
+
+        if (onArtistClick != null && track.artist.isNotBlank()) {
+            TvIconButton(
+                icon = Icons.Filled.Person,
+                contentDescription = "前往藝人 ${track.artist}",
+                onClick = onArtistClick
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchScreen(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    results: SearchResults,
+    isSearching: Boolean,
+    loadingTrackId: String?,
+    onExecuteSearch: () -> Unit,
+    onArtistClick: (ArtistItem) -> Unit,
+    onArtistNameClick: (String) -> Unit,
+    onSongClick: (TrackItem) -> Unit,
+    onCollectionClick: (MediaCardItem) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp, vertical = 22.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text("輸入歌曲、藝人或播放清單名稱…", color = TextSecondary) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onExecuteSearch() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary,
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = Color.White.copy(alpha = 0.20f),
+                    unfocusedContainerColor = FrostedItemDark
+                ),
+                modifier = Modifier.weight(1f)
+            )
+            TvActionButton(text = "搜尋", primary = true, onClick = onExecuteSearch)
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        if (isSearching) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color.White)
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (results.artists.isNotEmpty()) {
+                    item {
+                        ArtistRowSection("藝人", results.artists, onArtistClick)
+                    }
+                }
+                if (results.songs.isNotEmpty()) {
+                    item {
+                        Text("歌曲", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                    itemsIndexed(results.songs) { idx, song ->
+                        TrackRow(
+                            index = idx + 1,
+                            track = song,
+                            isLoading = loadingTrackId != null && (loadingTrackId == song.playId || loadingTrackId == song.id),
+                            onClick = { onSongClick(song) },
+                            onArtistClick = { onArtistNameClick(song.artist) }
+                        )
+                    }
+                }
+                if (results.albums.isNotEmpty()) {
+                    item {
+                        MediaCardRowSection("專輯", results.albums, onCollectionClick)
+                    }
+                }
+                if (results.playlists.isNotEmpty()) {
+                    item {
+                        MediaCardRowSection("播放清單", results.playlists, onCollectionClick)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingScreen(
+    playback: PlaybackUiState,
+    playbackTimeSecFlow: StateFlow<Double>,
+    isBuffering: Boolean,
+    showLyrics: Boolean,
+    lyricsLines: List<LyricLine>,
+    isLoadingLyrics: Boolean,
+    onToggleLyrics: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeekTo: (Double) -> Unit,
+    onArtistClick: (String) -> Unit
+) {
+    val currentTimeSec by playbackTimeSecFlow.collectAsState()
+    val progress = if (playback.durationSec > 0) {
+        (currentTimeSec / playback.durationSec).toFloat().coerceIn(0f, 1f)
+    } else 0f
+
+    if (showLyrics) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 28.dp, vertical = 22.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            // Left: Compact Frosted Player Controls (sized to always fit 540dp TV height)
+            Column(
+                modifier = Modifier
+                    .weight(0.42f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(136.dp)
+                        .shadow(14.dp, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF222226)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (playback.artworkUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = playback.artworkUrl,
+                            contentDescription = playback.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(56.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = playback.title.ifBlank { "尚未播放任何歌曲" },
+                    color = TextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                if (playback.artist.isNotBlank()) {
+                    ArtistGlassChip(name = playback.artist, onClick = { onArtistClick(playback.artist) })
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(formatTime(currentTimeSec), color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp)
+                    Text(formatTime(playback.durationSec), color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TvIconButton(
+                        icon = Icons.Filled.SkipPrevious,
+                        contentDescription = "上一首",
+                        onClick = onPrevious
+                    )
+                    TvIconButton(
+                        icon = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (playback.isPlaying) "暫停" else "播放",
+                        emphasized = true,
+                        isLoading = isBuffering,
+                        onClick = onTogglePlayPause
+                    )
+                    TvIconButton(
+                        icon = Icons.Filled.SkipNext,
+                        contentDescription = "下一首",
+                        onClick = onNext
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                TvActionButton(
+                    text = "關閉歌詞",
+                    primary = false,
+                    onClick = onToggleLyrics
+                )
+            }
+
+            // Right: Borderless, transparent Live Synced Lyrics floating directly over blurred artwork
+            Box(
+                modifier = Modifier
+                    .weight(0.58f)
+                    .fillMaxHeight()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                LyricsPanel(
+                    lines = lyricsLines,
+                    currentTimeSec = currentTimeSec,
+                    isLoading = isLoadingLyrics,
+                    onSeekTo = onSeekTo
+                )
+            }
+        }
+        return
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 36.dp, vertical = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(36.dp)
+    ) {
+        // Album Art (clean, borderless, elevated)
+        Box(
+            modifier = Modifier
+                .size(240.dp)
+                .shadow(22.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF222226)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (playback.artworkUrl.isNotBlank()) {
+                AsyncImage(
+                    model = playback.artworkUrl,
+                    contentDescription = playback.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.MusicNote,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(96.dp)
+                )
+            }
+        }
+
+        // Metadata + Controls
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = playback.title.ifBlank { "尚未播放任何歌曲" },
+                color = TextPrimary,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            if (playback.artist.isNotBlank()) {
+                ArtistGlassChip(name = playback.artist, onClick = { onArtistClick(playback.artist) })
+            } else {
+                Text(
+                    text = "請從首頁或播放清單選擇歌曲",
+                    color = TextSecondary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            if (playback.album.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = playback.album,
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            LinearProgressIndicator(
+                progress = { progress },
+                color = Color.White,
+                trackColor = Color.White.copy(alpha = 0.25f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(formatTime(currentTimeSec), color = Color.White.copy(alpha = 0.80f), fontSize = 13.sp)
+                Text(formatTime(playback.durationSec), color = Color.White.copy(alpha = 0.80f), fontSize = 13.sp)
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TvIconButton(
+                    icon = Icons.Filled.SkipPrevious,
+                    contentDescription = "上一首",
+                    onClick = onPrevious
+                )
+                TvIconButton(
+                    icon = Icons.Filled.FastRewind,
+                    contentDescription = "倒退 15 秒",
+                    onClick = { onSeekTo((currentTimeSec - 15.0).coerceAtLeast(0.0)) }
+                )
+                TvIconButton(
+                    icon = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = if (playback.isPlaying) "暫停" else "播放",
+                    emphasized = true,
+                    isLoading = isBuffering,
+                    onClick = onTogglePlayPause
+                )
+                TvIconButton(
+                    icon = Icons.Filled.FastForward,
+                    contentDescription = "快轉 15 秒",
+                    onClick = { onSeekTo(currentTimeSec + 15.0) }
+                )
+                TvIconButton(
+                    icon = Icons.Filled.SkipNext,
+                    contentDescription = "下一首",
+                    onClick = onNext
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                TvActionButton(
+                    text = "顯示歌詞",
+                    icon = Icons.Filled.Subtitles,
+                    primary = false,
+                    onClick = onToggleLyrics
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistGlassChip(
+    name: String,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.05f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "artistChipScale"
+    )
+    val shape = RoundedCornerShape(20.dp)
+    val bgColor = if (focused) FocusPillWhite else Color.White.copy(alpha = 0.18f)
+    val inkColor = if (focused) FocusInkDark else Color.White
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .scale(scale)
+            .frostedGlass(shape = shape, color = bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Person,
+            contentDescription = null,
+            tint = inkColor,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = name,
+            color = inkColor,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun LyricsPanel(
+    lines: List<LyricLine>,
+    currentTimeSec: Double,
+    isLoading: Boolean,
+    onSeekTo: (Double) -> Unit
+) {
+    if (isLoading) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Color.White)
+        }
+        return
+    }
+    if (lines.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "此歌曲目前沒有可用的動態歌詞",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 18.sp
+            )
+        }
+        return
+    }
+
+    val hasTimestamps = remember(lines) { lines.any { it.startTimeSec > 0.0 || it.endTimeSec > 0.0 } }
+    val activeIndex = if (hasTimestamps) {
+        lines.indexOfLast { currentTimeSec >= it.startTimeSec - 0.85 }
+    } else {
+        -1
+    }
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0) {
+            val target = (activeIndex - 2).coerceAtLeast(0)
+            listState.animateScrollToItem(target)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        itemsIndexed(lines, key = { idx, line -> "${idx}_${line.startTimeSec}" }) { idx, line ->
+            val isActive = idx == activeIndex
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(14.dp)
+
+            val bgColor = when {
+                focused -> FocusPillWhite
+                isActive -> Color.White.copy(alpha = 0.16f)
+                else -> Color.Transparent
+            }
+            val textColor = when {
+                focused -> FocusInkDark
+                isActive -> Color.White
+                else -> Color.White.copy(alpha = 0.48f)
+            }
+
+            Text(
+                text = line.text,
+                color = textColor,
+                fontSize = if (isActive) 24.sp else 18.sp,
+                fontWeight = if (isActive || focused) FontWeight.Bold else FontWeight.Medium,
+                lineHeight = if (isActive) 34.sp else 26.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .frostedGlass(shape = shape, color = bgColor)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        if (hasTimestamps) {
+                            onSeekTo(line.startTimeSec)
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerBar(
+    playback: PlaybackUiState,
+    pendingLabel: String?,
+    onTogglePlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onOpenNowPlaying: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 20.dp, bottom = 14.dp, top = 4.dp)
+            .frostedGlass(
+                shape = RoundedCornerShape(22.dp),
+                color = FrostedPanelDark
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        var infoFocused by remember { mutableStateOf(false) }
+        val infoShape = RoundedCornerShape(14.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .weight(1f)
+                .frostedGlass(
+                    shape = infoShape,
+                    color = if (infoFocused) FocusPillWhite else Color.Transparent
+                )
+                .onFocusChanged { infoFocused = it.isFocused }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onOpenNowPlaying
+                )
+                .padding(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+            ) {
+                if (playback.artworkUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = playback.artworkUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = if (pendingLabel != null) "正在載入：$pendingLabel" else playback.title,
+                    color = if (infoFocused) FocusInkDark else TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (pendingLabel != null) "請稍候…" else playback.artist,
+                    color = if (infoFocused) FocusInkDark.copy(alpha = 0.65f) else TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+        TvIconButton(
+            icon = Icons.Filled.Subtitles,
+            contentDescription = "動態歌詞",
+            onClick = onOpenLyrics
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        TvIconButton(
+            icon = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = "播放/暫停",
+            isLoading = pendingLabel != null,
+            onClick = onTogglePlayPause
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        TvIconButton(
+            icon = Icons.Filled.SkipNext,
+            contentDescription = "下一首",
+            onClick = onNext
+        )
+    }
+}
+
+@Composable
+private fun TvActionButton(
+    text: String,
+    primary: Boolean,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.06f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "actionBtnScale"
+    )
+    val shape = RoundedCornerShape(24.dp)
+
+    val bgColor = when {
+        focused -> FocusPillWhite
+        primary -> ApplePink.copy(alpha = 0.88f)
+        else -> Color.White.copy(alpha = 0.18f)
+    }
+    val inkColor = if (focused) FocusInkDark else Color.White
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .scale(scale)
+            .frostedGlass(shape = shape, color = bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 20.dp, vertical = 11.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = inkColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            color = inkColor,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun TvIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    emphasized: Boolean = false,
+    isLoading: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.10f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "iconBtnScale"
+    )
+    val size = if (emphasized) 60.dp else 46.dp
+
+    val bgColor = when {
+        focused -> FocusPillWhite
+        emphasized -> Color.White.copy(alpha = 0.26f)
+        else -> Color.White.copy(alpha = 0.16f)
+    }
+    val inkColor = if (focused) FocusInkDark else Color.White
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .scale(scale)
+            .frostedGlass(shape = CircleShape, color = bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = inkColor,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(if (emphasized) 28.dp else 20.dp)
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = inkColor,
+                modifier = Modifier.size(if (emphasized) 30.dp else 22.dp)
+            )
+        }
+    }
+}
+
+private fun formatTime(seconds: Double): String {
+    val total = seconds.toInt().coerceAtLeast(0)
+    val mins = total / 60
+    val secs = total % 60
+    return "%d:%02d".format(mins, secs)
+}

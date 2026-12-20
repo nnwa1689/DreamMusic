@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DreamMusic</string>
+    <string name="notification_channel_name">背景音樂播放</string>
+    <string name="notification_channel_desc">維持 Apple Music 在 Android TV 背景持續播放</string>
+    <string name="notification_default_title">DreamMusic</string>
+    <string name="notification_default_artist">背景播放已就緒</string>
+    <string name="menu_title">DreamMusic 選單</string>
+    <string name="menu_switch_to_native">切換至原生 TV 介面</string>
+    <string name="menu_switch_to_webview">切換至網頁版 (WebView)</string>
+    <string name="menu_toggle_cursor">切換虛擬滑鼠游標模式</string>
+    <string name="menu_play_pause">播放 / 暫停</string>
+    <string name="menu_next_track">下一首</string>
+    <string name="menu_prev_track">上一首</string>
+    <string name="menu_reload">重新載入頁面</string>
+    <string name="menu_home">回到 Apple Music 首頁</string>
+    <string name="menu_background">退至背景繼續播放</string>
+    <string name="menu_exit">停止播放並完全退出</string>
+    <string name="cursor_mode_on">原生游標模式：方向鍵移動、確定鍵點擊、返回鍵關閉</string>
+    <string name="cursor_mode_off">原生游標模式：關閉（回到遙控器焦點導航）</string>
+    <string name="auth_detected_cursor_on">偵測到登入視窗，已自動開啟原生游標模式</string>
+</resources>
