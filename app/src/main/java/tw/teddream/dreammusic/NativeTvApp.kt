@@ -1,5 +1,6 @@
 package tw.teddream.dreammusic
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,10 +29,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -54,6 +57,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -85,6 +89,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -127,12 +132,12 @@ private fun Modifier.frostedGlass(
     .clip(shape)
     .background(color)
 
-enum class TvTab(val label: String, val icon: ImageVector) {
-    SEARCH("搜尋", Icons.Filled.Search),
-    HOME("首頁", Icons.Filled.Home),
-    PLAYLISTS("播放清單", Icons.AutoMirrored.Filled.QueueMusic),
-    LIBRARY("資料庫", Icons.Filled.LibraryMusic),
-    NOW_PLAYING("正在播放", Icons.Filled.MusicNote)
+enum class TvTab(@StringRes val labelRes: Int, val icon: ImageVector) {
+    SEARCH(R.string.tab_search, Icons.Filled.Search),
+    HOME(R.string.tab_home, Icons.Filled.Home),
+    PLAYLISTS(R.string.tab_playlists, Icons.AutoMirrored.Filled.QueueMusic),
+    LIBRARY(R.string.tab_library, Icons.Filled.LibraryMusic),
+    NOW_PLAYING(R.string.tab_now_playing, Icons.Filled.MusicNote)
 }
 
 @Composable
@@ -150,6 +155,7 @@ fun NativeTvApp(
     onSeekTo: (Double) -> Unit,
     onRefreshCredentials: () -> Unit,
     onSwitchToWebView: () -> Unit,
+    onOpenLanguageDialog: () -> Unit,
     onLogout: () -> Unit,
     onExitApp: () -> Unit,
     onRegisterBackHandler: ((() -> Boolean)?) -> Unit
@@ -452,6 +458,7 @@ fun NativeTvApp(
                     loadAllUserData()
                 },
                 onSwitchToWebView = onSwitchToWebView,
+                onOpenLanguageDialog = onOpenLanguageDialog,
                 onLogout = onLogout,
                 onExitApp = onExitApp
             )
@@ -550,27 +557,30 @@ fun NativeTvApp(
                                 isLoading = isLoadingData,
                                 onItemClick = ::openCollection
                             )
-                            TvTab.LIBRARY -> LibraryScreen(
-                                artists = libraryArtists,
-                                albums = libraryAlbums,
-                                songs = librarySongs,
-                                isLoading = isLoadingData,
-                                loadingTrackId = pendingPlayId,
-                                onArtistClick = ::openArtist,
-                                onArtistNameClick = ::openArtistByName,
-                                onAlbumClick = ::openCollection,
-                                onOpenAllAlbums = { showAllAlbumsGrid = true },
-                                onSongClick = { idx ->
-                                    val ids = librarySongs.map { it.playId }
-                                    val track = librarySongs.getOrNull(idx)
-                                    triggerPlaySongs(
-                                        ids = ids,
-                                        startIndex = idx,
-                                        label = track?.title ?: "歌曲",
-                                        fallbackLibId = track?.id.orEmpty()
-                                    )
-                                }
-                            )
+                            TvTab.LIBRARY -> {
+                                val defaultSongLabel = stringResource(R.string.default_track_label)
+                                LibraryScreen(
+                                    artists = libraryArtists,
+                                    albums = libraryAlbums,
+                                    songs = librarySongs,
+                                    isLoading = isLoadingData,
+                                    loadingTrackId = pendingPlayId,
+                                    onArtistClick = ::openArtist,
+                                    onArtistNameClick = ::openArtistByName,
+                                    onAlbumClick = ::openCollection,
+                                    onOpenAllAlbums = { showAllAlbumsGrid = true },
+                                    onSongClick = { idx ->
+                                        val ids = librarySongs.map { it.playId }
+                                        val track = librarySongs.getOrNull(idx)
+                                        triggerPlaySongs(
+                                            ids = ids,
+                                            startIndex = idx,
+                                            label = track?.title ?: defaultSongLabel,
+                                            fallbackLibId = track?.id.orEmpty()
+                                        )
+                                    }
+                                )
+                            }
                             TvTab.SEARCH -> SearchScreen(
                                 query = searchQuery,
                                 onQueryChange = { searchQuery = it },
@@ -628,7 +638,7 @@ fun NativeTvApp(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "正在載入：${pendingPlayLabel}",
+                                text = stringResource(R.string.loading_track, pendingPlayLabel.orEmpty()),
                                 color = TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
@@ -678,6 +688,7 @@ private fun Sidebar(
     onSelectTab: (TvTab) -> Unit,
     onRefresh: () -> Unit,
     onSwitchToWebView: () -> Unit,
+    onOpenLanguageDialog: () -> Unit,
     onLogout: () -> Unit,
     onExitApp: () -> Unit
 ) {
@@ -706,6 +717,7 @@ private fun Sidebar(
                 shape = RoundedCornerShape(24.dp),
                 color = FrostedPanelDark
             )
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = if (collapsed) 7.dp else 10.dp, vertical = 10.dp),
         horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -769,7 +781,7 @@ private fun Sidebar(
 
         TvTab.entries.forEach { tab ->
             SidebarItem(
-                label = tab.label,
+                label = stringResource(tab.labelRes),
                 icon = tab.icon,
                 selected = !hasCollectionOpen && currentTab == tab,
                 collapsed = collapsed,
@@ -778,11 +790,11 @@ private fun Sidebar(
             )
         }
 
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.height(10.dp))
 
         if (!collapsed) {
             Text(
-                text = "更多功能",
+                text = stringResource(R.string.sidebar_more),
                 color = Color.White.copy(alpha = 0.42f),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
@@ -791,35 +803,42 @@ private fun Sidebar(
         }
 
         SidebarItem(
-            label = if (collapsed) "展開導覽列" else "摺疊導覽列",
+            label = stringResource(if (collapsed) R.string.sidebar_expand else R.string.sidebar_collapse),
             icon = if (collapsed) Icons.Filled.ChevronRight else Icons.Filled.ChevronLeft,
             selected = false,
             collapsed = collapsed,
             onClick = onToggleCollapse
         )
         SidebarItem(
-            label = "重新同步歌單",
+            label = stringResource(R.string.sidebar_resync),
             icon = Icons.Filled.Refresh,
             selected = false,
             collapsed = collapsed,
             onClick = onRefresh
         )
         SidebarItem(
-            label = "切換網頁版",
+            label = stringResource(R.string.sidebar_webview),
             icon = Icons.Filled.Language,
             selected = false,
             collapsed = collapsed,
             onClick = onSwitchToWebView
         )
         SidebarItem(
-            label = "登出帳號",
+            label = stringResource(R.string.sidebar_language),
+            icon = Icons.Filled.Translate,
+            selected = false,
+            collapsed = collapsed,
+            onClick = onOpenLanguageDialog
+        )
+        SidebarItem(
+            label = stringResource(R.string.sidebar_logout),
             icon = Icons.AutoMirrored.Filled.Logout,
             selected = false,
             collapsed = collapsed,
             onClick = onLogout
         )
         SidebarItem(
-            label = "停止並退出",
+            label = stringResource(R.string.sidebar_exit),
             icon = Icons.Filled.PowerSettingsNew,
             selected = false,
             collapsed = collapsed,
@@ -837,7 +856,7 @@ private fun Sidebar(
             }
             if (versionName.isNotBlank()) {
                 Text(
-                    text = "v$versionName • teddream.tw 發想",
+                    text = stringResource(R.string.footer_concept, versionName),
                     color = Color.White.copy(alpha = 0.42f),
                     fontSize = 10.sp,
                     lineHeight = 13.sp,
@@ -845,7 +864,7 @@ private fun Sidebar(
                 )
             }
             Text(
-                text = "Antigravity 開發",
+                text = stringResource(R.string.footer_dev),
                 color = Color.White.copy(alpha = 0.42f),
                 fontSize = 10.sp,
                 lineHeight = 13.sp,
@@ -994,9 +1013,9 @@ private fun AuthRequiredView(
             Spacer(modifier = Modifier.height(20.dp))
             Text(
                 text = when {
-                    timedOut -> "無法連線至你的 Apple Music 帳號"
-                    hasDevToken -> "尚未登入 Apple Music，或正在讀取登入狀態…"
-                    else -> "正在連線至 Apple Music 服務…"
+                    timedOut -> stringResource(R.string.auth_timeout_title)
+                    hasDevToken -> stringResource(R.string.auth_not_signed_in_title)
+                    else -> stringResource(R.string.auth_connecting_title)
                 },
                 color = TextPrimary,
                 fontSize = 20.sp,
@@ -1005,9 +1024,9 @@ private fun AuthRequiredView(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = if (timedOut) {
-                    "連線逾時（超過 1 分鐘），請嘗試重新登入或點擊下方重新偵測。"
+                    stringResource(R.string.auth_timeout_desc)
                 } else {
-                    "若尚未登入過，請先切換到網頁版完成 Apple ID 登入，之後就會自動同步你的播放清單。"
+                    stringResource(R.string.auth_onboarding_desc)
                 },
                 color = TextSecondary,
                 fontSize = 14.sp
@@ -1015,12 +1034,12 @@ private fun AuthRequiredView(
             Spacer(modifier = Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TvActionButton(
-                    text = if (timedOut) "重新登入" else "前往網頁版登入",
+                    text = stringResource(if (timedOut) R.string.auth_retry_sign_in else R.string.auth_open_webview),
                     primary = true,
                     onClick = onOpenWebLogin
                 )
                 TvActionButton(
-                    text = "重新偵測登入",
+                    text = stringResource(R.string.auth_redetect),
                     primary = false,
                     onClick = {
                         retryTick++
@@ -1054,23 +1073,23 @@ private fun HomeScreen(
     ) {
         if (recentlyPlayed.isNotEmpty()) {
             item {
-                MediaCardRowSection("最近播放", recentlyPlayed, onItemClick)
+                MediaCardRowSection(stringResource(R.string.section_recently_played), recentlyPlayed, onItemClick)
             }
         }
         if (playlists.isNotEmpty()) {
             item {
-                MediaCardRowSection("同步播放清單", playlists, onItemClick)
+                MediaCardRowSection(stringResource(R.string.section_synced_playlists), playlists, onItemClick)
             }
         }
         if (albums.isNotEmpty()) {
             item {
-                MediaCardRowSection("資料庫專輯", albums, onItemClick)
+                MediaCardRowSection(stringResource(R.string.section_library_albums), albums, onItemClick)
             }
         }
         if (recentlyPlayed.isEmpty() && playlists.isEmpty() && albums.isEmpty()) {
             item {
                 Text(
-                    text = "目前尚無資料，請按左側「重新同步歌單」或切至網頁版確認登入狀態。",
+                    text = stringResource(R.string.empty_home_hint),
                     color = TextSecondary,
                     fontSize = 16.sp
                 )
@@ -1193,7 +1212,7 @@ private fun PlaylistsGridScreen(
             .padding(horizontal = 16.dp, vertical = 22.dp)
     ) {
         Text(
-            text = "同步播放清單 (${playlists.size})",
+            text = stringResource(R.string.section_synced_playlists_count, playlists.size),
             color = TextPrimary,
             fontSize = 23.sp,
             fontWeight = FontWeight.Bold,
@@ -1334,7 +1353,7 @@ private fun ArtistDetailScreen(
         ) {
             TvIconButton(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.action_back),
                 modifier = Modifier.focusRequester(backFocusRequester),
                 onClick = onBack
             )
@@ -1368,7 +1387,7 @@ private fun ArtistDetailScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "藝人頁面 • ${detail.albums.size} 張專輯",
+                    text = stringResource(R.string.artist_page_subtitle, detail.albums.size),
                     color = TextSecondary,
                     fontSize = 14.sp
                 )
@@ -1383,13 +1402,13 @@ private fun ArtistDetailScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 if (detail.albums.isNotEmpty()) {
                     item {
-                        MediaCardRowSection("專輯 (${detail.albums.size})", detail.albums, onAlbumClick)
+                        MediaCardRowSection(stringResource(R.string.section_albums_count, detail.albums.size), detail.albums, onAlbumClick)
                     }
                 }
                 if (detail.topSongs.isNotEmpty()) {
                     item {
                         Text(
-                            text = "熱門歌曲",
+                            text = stringResource(R.string.section_top_songs),
                             color = TextPrimary,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
@@ -1406,7 +1425,7 @@ private fun ArtistDetailScreen(
                 }
                 if (detail.albums.isEmpty() && detail.topSongs.isEmpty()) {
                     item {
-                        Text("找不到此藝人的專輯或曲目", color = TextSecondary, fontSize = 16.sp)
+                        Text(stringResource(R.string.empty_artist_hint), color = TextSecondary, fontSize = 16.sp)
                     }
                 }
             }
@@ -1437,13 +1456,13 @@ private fun AllAlbumsGridScreen(
         ) {
             TvIconButton(
                 icon = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.action_back),
                 modifier = Modifier.focusRequester(backFocusRequester),
                 onClick = onBack
             )
             Spacer(modifier = Modifier.width(14.dp))
             Text(
-                text = "完整專輯清單 (${albums.size})",
+                text = stringResource(R.string.title_full_album_list_count, albums.size),
                 color = TextPrimary,
                 fontSize = 23.sp,
                 fontWeight = FontWeight.Bold
@@ -1495,7 +1514,7 @@ private fun LibraryScreen(
     ) {
         if (artists.isNotEmpty()) {
             item {
-                ArtistRowSection("已加入的藝人 (${artists.size})", artists, onArtistClick)
+                ArtistRowSection(stringResource(R.string.section_library_artists_count, artists.size), artists, onArtistClick)
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
@@ -1509,13 +1528,13 @@ private fun LibraryScreen(
                         .padding(horizontal = 14.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "已加入的專輯 (${albums.size})",
+                        text = stringResource(R.string.section_library_albums_count, albums.size),
                         color = TextPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
                     TvActionButton(
-                        text = "完整專輯清單",
+                        text = stringResource(R.string.btn_full_album_list),
                         primary = false,
                         onClick = onOpenAllAlbums
                     )
@@ -1533,7 +1552,7 @@ private fun LibraryScreen(
         }
         item {
             Text(
-                text = "已加入的歌曲 (${songs.size})",
+                text = stringResource(R.string.section_library_songs_count, songs.size),
                 color = TextPrimary,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
@@ -1578,7 +1597,7 @@ private fun CollectionDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(bottom = 18.dp)
         ) {
-            TvIconButton(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", onClick = onBack)
+            TvIconButton(icon = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), onClick = onBack)
             Spacer(modifier = Modifier.width(16.dp))
             Box(
                 modifier = Modifier
@@ -1621,21 +1640,21 @@ private fun CollectionDetailScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TvActionButton(
-                        text = "全部播放",
+                        text = stringResource(R.string.btn_play_all),
                         primary = true,
                         modifier = Modifier.focusRequester(playAllFocusRequester),
                         onClick = onPlayAll
                     )
                     if (onShowCompleteAlbum != null) {
                         TvActionButton(
-                            text = "顯示完整專輯",
+                            text = stringResource(R.string.btn_show_full_album),
                             primary = false,
                             onClick = onShowCompleteAlbum
                         )
                     }
                     if (collection.type == "album" && collection.subtitle.isNotBlank()) {
                         TvActionButton(
-                            text = "前往藝人",
+                            text = stringResource(R.string.btn_go_to_artist),
                             primary = false,
                             onClick = { onArtistClick(collection.subtitle) }
                         )
@@ -1650,7 +1669,7 @@ private fun CollectionDetailScreen(
             }
         } else if (tracks.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("此清單沒有可顯示的曲目", color = TextSecondary, fontSize = 16.sp)
+                Text(stringResource(R.string.empty_collection_hint), color = TextSecondary, fontSize = 16.sp)
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1779,7 +1798,7 @@ private fun TrackRow(
         if (onArtistClick != null && track.artist.isNotBlank()) {
             TvIconButton(
                 icon = Icons.Filled.Person,
-                contentDescription = "前往藝人 ${track.artist}",
+                contentDescription = stringResource(R.string.cd_go_to_artist, track.artist),
                 onClick = onArtistClick
             )
         }
@@ -1812,7 +1831,7 @@ private fun SearchScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
-                placeholder = { Text("輸入歌曲、藝人或播放清單名稱…", color = TextSecondary) },
+                placeholder = { Text(stringResource(R.string.search_placeholder), color = TextSecondary) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -1827,7 +1846,7 @@ private fun SearchScreen(
                 ),
                 modifier = Modifier.weight(1f)
             )
-            TvActionButton(text = "搜尋", primary = true, onClick = onExecuteSearch)
+            TvActionButton(text = stringResource(R.string.tab_search), primary = true, onClick = onExecuteSearch)
         }
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -1840,12 +1859,12 @@ private fun SearchScreen(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (results.artists.isNotEmpty()) {
                     item {
-                        ArtistRowSection("藝人", results.artists, onArtistClick)
+                        ArtistRowSection(stringResource(R.string.search_artists), results.artists, onArtistClick)
                     }
                 }
                 if (results.songs.isNotEmpty()) {
                     item {
-                        Text("歌曲", color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.search_songs), color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                     itemsIndexed(results.songs) { idx, song ->
                         TrackRow(
@@ -1859,12 +1878,12 @@ private fun SearchScreen(
                 }
                 if (results.albums.isNotEmpty()) {
                     item {
-                        MediaCardRowSection("專輯", results.albums, onCollectionClick)
+                        MediaCardRowSection(stringResource(R.string.search_albums), results.albums, onCollectionClick)
                     }
                 }
                 if (results.playlists.isNotEmpty()) {
                     item {
-                        MediaCardRowSection("播放清單", results.playlists, onCollectionClick)
+                        MediaCardRowSection(stringResource(R.string.search_playlists), results.playlists, onCollectionClick)
                     }
                 }
             }
@@ -1932,7 +1951,7 @@ private fun NowPlayingScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = playback.title.ifBlank { "尚未播放任何歌曲" },
+                    text = playback.title.ifBlank { stringResource(R.string.nothing_playing) },
                     color = TextPrimary,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
@@ -1968,25 +1987,25 @@ private fun NowPlayingScreen(
                 ) {
                     TvIconButton(
                         icon = Icons.Filled.SkipPrevious,
-                        contentDescription = "上一首",
+                        contentDescription = stringResource(R.string.cd_previous),
                         onClick = onPrevious
                     )
                     TvIconButton(
                         icon = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (playback.isPlaying) "暫停" else "播放",
+                        contentDescription = stringResource(if (playback.isPlaying) R.string.cd_pause else R.string.cd_play),
                         emphasized = true,
                         isLoading = isBuffering,
                         onClick = onTogglePlayPause
                     )
                     TvIconButton(
                         icon = Icons.Filled.SkipNext,
-                        contentDescription = "下一首",
+                        contentDescription = stringResource(R.string.cd_next),
                         onClick = onNext
                     )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 TvActionButton(
-                    text = "關閉歌詞",
+                    text = stringResource(R.string.btn_close_lyrics),
                     primary = false,
                     onClick = onToggleLyrics
                 )
@@ -2046,7 +2065,7 @@ private fun NowPlayingScreen(
         // Metadata + Controls
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = playback.title.ifBlank { "尚未播放任何歌曲" },
+                text = playback.title.ifBlank { stringResource(R.string.nothing_playing) },
                 color = TextPrimary,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Bold,
@@ -2058,7 +2077,7 @@ private fun NowPlayingScreen(
                 ArtistGlassChip(name = playback.artist, onClick = { onArtistClick(playback.artist) })
             } else {
                 Text(
-                    text = "請從首頁或播放清單選擇歌曲",
+                    text = stringResource(R.string.choose_song_hint),
                     color = TextSecondary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Medium
@@ -2103,29 +2122,29 @@ private fun NowPlayingScreen(
             ) {
                 TvIconButton(
                     icon = Icons.Filled.SkipPrevious,
-                    contentDescription = "上一首",
+                    contentDescription = stringResource(R.string.cd_previous),
                     onClick = onPrevious
                 )
                 TvIconButton(
                     icon = Icons.Filled.FastRewind,
-                    contentDescription = "倒退 15 秒",
+                    contentDescription = stringResource(R.string.cd_rewind_15),
                     onClick = { onSeekTo((currentTimeSec - 15.0).coerceAtLeast(0.0)) }
                 )
                 TvIconButton(
                     icon = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (playback.isPlaying) "暫停" else "播放",
+                    contentDescription = stringResource(if (playback.isPlaying) R.string.cd_pause else R.string.cd_play),
                     emphasized = true,
                     isLoading = isBuffering,
                     onClick = onTogglePlayPause
                 )
                 TvIconButton(
                     icon = Icons.Filled.FastForward,
-                    contentDescription = "快轉 15 秒",
+                    contentDescription = stringResource(R.string.cd_forward_15),
                     onClick = { onSeekTo(currentTimeSec + 15.0) }
                 )
                 TvIconButton(
                     icon = Icons.Filled.SkipNext,
-                    contentDescription = "下一首",
+                    contentDescription = stringResource(R.string.cd_next),
                     onClick = onNext
                 )
             }
@@ -2137,7 +2156,7 @@ private fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 TvActionButton(
-                    text = "顯示歌詞",
+                    text = stringResource(R.string.btn_show_lyrics),
                     icon = Icons.Filled.Subtitles,
                     primary = false,
                     onClick = onToggleLyrics
@@ -2209,7 +2228,7 @@ private fun LyricsPanel(
     if (lines.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = "此歌曲目前沒有可用的動態歌詞",
+                text = stringResource(R.string.lyrics_unavailable),
                 color = Color.White.copy(alpha = 0.65f),
                 fontSize = 18.sp
             )
@@ -2334,7 +2353,7 @@ private fun MiniPlayerBar(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
-                    text = if (pendingLabel != null) "正在載入：$pendingLabel" else playback.title,
+                    text = if (pendingLabel != null) stringResource(R.string.loading_track, pendingLabel) else playback.title,
                     color = if (infoFocused) FocusInkDark else TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -2342,7 +2361,7 @@ private fun MiniPlayerBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (pendingLabel != null) "請稍候…" else playback.artist,
+                    text = if (pendingLabel != null) stringResource(R.string.please_wait) else playback.artist,
                     color = if (infoFocused) FocusInkDark.copy(alpha = 0.65f) else TextSecondary,
                     fontSize = 12.sp,
                     maxLines = 1,
@@ -2354,20 +2373,20 @@ private fun MiniPlayerBar(
         Spacer(modifier = Modifier.width(12.dp))
         TvIconButton(
             icon = Icons.Filled.Subtitles,
-            contentDescription = "動態歌詞",
+            contentDescription = stringResource(R.string.cd_synced_lyrics),
             onClick = onOpenLyrics
         )
         Spacer(modifier = Modifier.width(8.dp))
         TvIconButton(
             icon = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = "播放/暫停",
+            contentDescription = stringResource(R.string.cd_play_pause),
             isLoading = pendingLabel != null,
             onClick = onTogglePlayPause
         )
         Spacer(modifier = Modifier.width(8.dp))
         TvIconButton(
             icon = Icons.Filled.SkipNext,
-            contentDescription = "下一首",
+            contentDescription = stringResource(R.string.cd_next),
             onClick = onNext
         )
     }

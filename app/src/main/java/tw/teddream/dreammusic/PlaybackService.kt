@@ -44,7 +44,7 @@ data class PlaybackUiState(
 data class AuthCredentials(
     val developerToken: String = "",
     val musicUserToken: String = "",
-    val storefront: String = "tw",
+    val storefront: String = "us",
     val isAuthorized: Boolean = false
 )
 
@@ -365,7 +365,7 @@ class PlaybackService : Service() {
         val nextPendingIntent = serviceActionIntent(ACTION_NEXT, 3)
 
         val playPauseIcon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-        val playPauseLabel = if (isPlaying) "暫停" else "播放"
+        val playPauseLabel = if (isPlaying) getString(R.string.cd_pause) else getString(R.string.cd_play)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_note)
@@ -374,9 +374,9 @@ class PlaybackService : Service() {
             .setContentIntent(contentPendingIntent)
             .setOngoing(isPlaying)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(R.drawable.ic_skip_previous, "上一首", prevPendingIntent)
+            .addAction(R.drawable.ic_skip_previous, getString(R.string.cd_previous), prevPendingIntent)
             .addAction(playPauseIcon, playPauseLabel, playPausePendingIntent)
-            .addAction(R.drawable.ic_skip_next, "下一首", nextPendingIntent)
+            .addAction(R.drawable.ic_skip_next, getString(R.string.cd_next), nextPendingIntent)
             .setStyle(
                 MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
@@ -510,7 +510,7 @@ class PlaybackService : Service() {
                 _authCredentials.value = AuthCredentials(
                     developerToken = developerToken,
                     musicUserToken = musicUserToken,
-                    storefront = storefront.ifBlank { "tw" },
+                    storefront = storefront.ifBlank { "us" },
                     isAuthorized = isAuthorized
                 )
                 if (isAuthorized) {

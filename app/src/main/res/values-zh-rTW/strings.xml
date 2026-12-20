@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DreamMusic</string>
+
+    <!-- Notification & Service -->
+    <string name="notification_channel_name">背景音樂播放</string>
+    <string name="notification_channel_desc">維持 Apple Music 在 Android TV 背景持續播放</string>
+    <string name="notification_default_title">DreamMusic</string>
+    <string name="notification_default_artist">背景播放已就緒</string>
+
+    <!-- Menu Dialog -->
+    <string name="menu_title">DreamMusic 選單</string>
+    <string name="menu_switch_to_native">切換至原生 TV 介面</string>
+    <string name="menu_switch_to_webview">切換至網頁版 (WebView)</string>
+    <string name="menu_toggle_cursor">切換虛擬滑鼠游標模式</string>
+    <string name="menu_play_pause">播放 / 暫停</string>
+    <string name="menu_next_track">下一首</string>
+    <string name="menu_prev_track">上一首</string>
+    <string name="menu_reload">重新載入頁面</string>
+    <string name="menu_home">回到 Apple Music 首頁</string>
+    <string name="menu_background">退至背景繼續播放</string>
+    <string name="menu_language">切換語言</string>
+    <string name="menu_exit">停止播放並完全退出</string>
+
+    <!-- Cursor & Auth Overlay -->
+    <string name="cursor_mode_on">原生游標模式：方向鍵移動、確定鍵點擊、返回鍵關閉</string>
+    <string name="cursor_mode_off">原生游標模式：關閉（回到遙控器焦點導航）</string>
+    <string name="auth_detected_cursor_on">偵測到登入視窗，已自動開啟原生游標模式</string>
+    <string name="auto_sign_in_loading">正在自動開啟 Apple ID 登入視窗，請稍候…</string>
+    <string name="toast_login_success">登入成功！正在同步帳號地區與歌單…</string>
+    <string name="toast_logout_success">已登出並清除登入資料</string>
+
+    <!-- Language Switcher -->
+    <string name="language_title">選擇語言</string>
+    <string name="language_system">跟隨系統語言</string>
+    <string name="language_zh_tw">繁體中文</string>
+    <string name="language_en">English</string>
+    <string name="sidebar_language">語言設定</string>
+    <string name="cancel">取消</string>
+
+    <!-- Navigation Tabs -->
+    <string name="tab_search">搜尋</string>
+    <string name="tab_home">首頁</string>
+    <string name="tab_playlists">播放清單</string>
+    <string name="tab_library">資料庫</string>
+    <string name="tab_now_playing">正在播放</string>
+
+    <!-- Sidebar Actions -->
+    <string name="sidebar_more">更多功能</string>
+    <string name="sidebar_expand">展開導覽列</string>
+    <string name="sidebar_collapse">摺疊導覽列</string>
+    <string name="sidebar_resync">重新同步歌單</string>
+    <string name="sidebar_webview">切換網頁版</string>
+    <string name="sidebar_logout">登出帳號</string>
+    <string name="sidebar_exit">停止並退出</string>
+    <string name="footer_concept">v%1$s • teddream.tw 發想</string>
+    <string name="footer_dev">Antigravity 開發</string>
+
+    <!-- Auth / Onboarding -->
+    <string name="auth_timeout_title">無法連線至你的 Apple Music 帳號</string>
+    <string name="auth_not_signed_in_title">尚未登入 Apple Music，或正在讀取登入狀態…</string>
+    <string name="auth_connecting_title">正在連線至 Apple Music 服務…</string>
+    <string name="auth_timeout_desc">連線逾時（超過 1 分鐘），請嘗試重新登入或點擊下方重新偵測。</string>
+    <string name="auth_onboarding_desc">若尚未登入過，請先切換到網頁版完成 Apple ID 登入，之後就會自動同步你的播放清單。</string>
+    <string name="auth_retry_sign_in">重新登入</string>
+    <string name="auth_open_webview">前往網頁版登入</string>
+    <string name="auth_redetect">重新偵測登入</string>
+
+    <!-- Home & Library Sections -->
+    <string name="section_recently_played">最近播放</string>
+    <string name="section_synced_playlists">同步播放清單</string>
+    <string name="section_synced_playlists_count">同步播放清單 (%1$d)</string>
+    <string name="section_library_albums">資料庫專輯</string>
+    <string name="empty_home_hint">目前尚無資料，請按左側「重新同步歌單」或切至網頁版確認登入狀態。</string>
+    <string name="section_library_artists_count">已加入的藝人 (%1$d)</string>
+    <string name="section_library_albums_count">已加入的專輯 (%1$d)</string>
+    <string name="section_library_songs_count">已加入的歌曲 (%1$d)</string>
+    <string name="btn_full_album_list">完整專輯清單</string>
+    <string name="title_full_album_list_count">完整專輯清單 (%1$d)</string>
+
+    <!-- Artist & Collection Detail -->
+    <string name="action_back">返回</string>
+    <string name="artist_page_subtitle">藝人頁面 • %1$d 張專輯</string>
+    <string name="section_albums_count">專輯 (%1$d)</string>
+    <string name="section_top_songs">熱門歌曲</string>
+    <string name="empty_artist_hint">找不到此藝人的專輯或曲目</string>
+    <string name="btn_play_all">全部播放</string>
+    <string name="btn_show_full_album">顯示完整專輯</string>
+    <string name="btn_go_to_artist">前往藝人</string>
+    <string name="cd_go_to_artist">前往藝人 %1$s</string>
+    <string name="empty_collection_hint">此清單沒有可顯示的曲目</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">輸入歌曲、藝人或播放清單名稱…</string>
+    <string name="search_artists">藝人</string>
+    <string name="search_songs">歌曲</string>
+    <string name="search_albums">專輯</string>
+    <string name="search_playlists">播放清單</string>
+
+    <!-- Now Playing & Mini Player -->
+    <string name="nothing_playing">尚未播放任何歌曲</string>
+    <string name="choose_song_hint">請從首頁或播放清單選擇歌曲</string>
+    <string name="loading_track">正在載入：%1$s</string>
+    <string name="please_wait">請稍候…</string>
+    <string name="default_track_label">歌曲</string>
+    <string name="btn_show_lyrics">顯示歌詞</string>
+    <string name="btn_close_lyrics">關閉歌詞</string>
+    <string name="cd_synced_lyrics">動態歌詞</string>
+    <string name="lyrics_unavailable">此歌曲目前沒有可用的動態歌詞</string>
+    <string name="cd_previous">上一首</string>
+    <string name="cd_next">下一首</string>
+    <string name="cd_play">播放</string>
+    <string name="cd_pause">暫停</string>
+    <string name="cd_play_pause">播放/暫停</string>
+    <string name="cd_rewind_15">倒退 15 秒</string>
+    <string name="cd_forward_15">快轉 15 秒</string>
+
+    <!-- Playback Errors & API Fallbacks -->
+    <string name="error_track_unavailable">此歌曲暫時無法播放</string>
+    <string name="error_engine_not_ready">播放引擎尚未就緒，請稍候再試</string>
+    <string name="error_region_unavailable">此歌曲目前無法在你的帳號地區播放</string>
+    <string name="unknown_artist">未知藝人</string>
+    <string name="unknown_song">未知歌曲</string>
+    <string name="untitled">未命名</string>
+</resources>

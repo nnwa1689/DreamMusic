@@ -22,9 +22,11 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.os.LocaleListCompat
 
 /**
  * Main Android TV container Activity supporting both:
@@ -74,7 +76,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (!isNativeMode && waitingForWebLogin) {
                         waitingForWebLogin = false
-                        Toast.makeText(this@MainActivity, "登入成功！正在同步帳號地區與歌單…", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, getString(R.string.toast_login_success), Toast.LENGTH_SHORT).show()
                         switchUiMode(native = true)
                         // Reload music.apple.com in background once so MusicKit switches to the user's true storefront (e.g. tw)
                         svc.reloadForStorefrontSync()
@@ -84,7 +86,13 @@ class MainActivity : AppCompatActivity() {
             svc.onPlaybackError = { message ->
                 runOnUiThread {
                     clearPendingPlayCallback?.invoke()
-                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                    val localizedMsg = when (message) {
+                        "ERR_ENGINE_NOT_READY" -> getString(R.string.error_engine_not_ready)
+                        "ERR_REGION_UNAVAILABLE" -> getString(R.string.error_region_unavailable)
+                        "ERR_TRACK_UNAVAILABLE" -> getString(R.string.error_track_unavailable)
+                        else -> message
+                    }
+                    Toast.makeText(this@MainActivity, localizedMsg, Toast.LENGTH_SHORT).show()
                 }
             }
             attachWebView(svc)
@@ -184,10 +192,11 @@ class MainActivity : AppCompatActivity() {
                         attemptNativeTapSignIn(retriesLeft = 8)
                     }
                 },
+                onOpenLanguageDialog = { showLanguageDialog() },
                 onLogout = {
                     waitingForWebLogin = false
                     service.logout()
-                    Toast.makeText(this@MainActivity, "已登出並清除登入資料", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, getString(R.string.toast_logout_success), Toast.LENGTH_SHORT).show()
                 },
                 onExitApp = { service.shutdownService() },
                 onRegisterBackHandler = { handler -> nativeBackHandler = handler }
@@ -538,6 +547,7 @@ class MainActivity : AppCompatActivity() {
         val items = if (isNativeMode) {
             arrayOf(
                 switchLabel,
+                getString(R.string.menu_language),
                 getString(R.string.menu_play_pause),
                 getString(R.string.menu_next_track),
                 getString(R.string.menu_prev_track),
@@ -548,6 +558,7 @@ class MainActivity : AppCompatActivity() {
             arrayOf(
                 switchLabel,
                 getString(R.string.menu_toggle_cursor),
+                getString(R.string.menu_language),
                 getString(R.string.menu_play_pause),
                 getString(R.string.menu_next_track),
                 getString(R.string.menu_prev_track),
@@ -564,26 +575,55 @@ class MainActivity : AppCompatActivity() {
                 if (isNativeMode) {
                     when (which) {
                         0 -> switchUiMode(native = false)
-                        1 -> playbackService?.togglePlayPause()
-                        2 -> playbackService?.nextTrack()
-                        3 -> playbackService?.previousTrack()
-                        4 -> moveTaskToBack(true)
-                        5 -> playbackService?.shutdownService()
+                        1 -> showLanguageDialog()
+                        2 -> playbackService?.togglePlayPause()
+                        3 -> playbackService?.nextTrack()
+                        4 -> playbackService?.previousTrack()
+                        5 -> moveTaskToBack(true)
+                        6 -> playbackService?.shutdownService()
                     }
                 } else {
                     when (which) {
                         0 -> switchUiMode(native = true)
                         1 -> toggleCursorMode()
-                        2 -> playbackService?.togglePlayPause()
-                        3 -> playbackService?.nextTrack()
-                        4 -> playbackService?.previousTrack()
-                        5 -> attachedWebView?.reload()
-                        6 -> attachedWebView?.loadUrl(BackgroundWebView.APPLE_MUSIC_URL)
-                        7 -> moveTaskToBack(true)
-                        8 -> playbackService?.shutdownService()
+                        2 -> showLanguageDialog()
+                        3 -> playbackService?.togglePlayPause()
+                        4 -> playbackService?.nextTrack()
+                        5 -> playbackService?.previousTrack()
+                        6 -> attachedWebView?.reload()
+                        7 -> attachedWebView?.loadUrl(BackgroundWebView.APPLE_MUSIC_URL)
+                        8 -> moveTaskToBack(true)
+                        9 -> playbackService?.shutdownService()
                     }
                 }
             }
+            .show()
+    }
+
+    private fun showLanguageDialog() {
+        val currentTags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        val checkedIndex = when {
+            currentTags.startsWith("zh", ignoreCase = true) -> 1
+            currentTags.startsWith("en", ignoreCase = true) -> 2
+            else -> 0
+        }
+        val labels = arrayOf(
+            getString(R.string.language_system),
+            getString(R.string.language_zh_tw),
+            getString(R.string.language_en)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.language_title)
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                val locales = when (which) {
+                    1 -> LocaleListCompat.forLanguageTags("zh-TW")
+                    2 -> LocaleListCompat.forLanguageTags("en")
+                    else -> LocaleListCompat.getEmptyLocaleList()
+                }
+                dialog.dismiss()
+                AppCompatDelegate.setApplicationLocales(locales)
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 }

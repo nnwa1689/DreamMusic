@@ -1,22 +1,125 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DreamMusic</string>
-    <string name="notification_channel_name">背景音樂播放</string>
-    <string name="notification_channel_desc">維持 Apple Music 在 Android TV 背景持續播放</string>
+
+    <!-- Notification & Service -->
+    <string name="notification_channel_name">Background Music Playback</string>
+    <string name="notification_channel_desc">Keeps Apple Music playing in the background on Android TV</string>
     <string name="notification_default_title">DreamMusic</string>
-    <string name="notification_default_artist">背景播放已就緒</string>
-    <string name="menu_title">DreamMusic 選單</string>
-    <string name="menu_switch_to_native">切換至原生 TV 介面</string>
-    <string name="menu_switch_to_webview">切換至網頁版 (WebView)</string>
-    <string name="menu_toggle_cursor">切換虛擬滑鼠游標模式</string>
-    <string name="menu_play_pause">播放 / 暫停</string>
-    <string name="menu_next_track">下一首</string>
-    <string name="menu_prev_track">上一首</string>
-    <string name="menu_reload">重新載入頁面</string>
-    <string name="menu_home">回到 Apple Music 首頁</string>
-    <string name="menu_background">退至背景繼續播放</string>
-    <string name="menu_exit">停止播放並完全退出</string>
-    <string name="cursor_mode_on">原生游標模式：方向鍵移動、確定鍵點擊、返回鍵關閉</string>
-    <string name="cursor_mode_off">原生游標模式：關閉（回到遙控器焦點導航）</string>
-    <string name="auth_detected_cursor_on">偵測到登入視窗，已自動開啟原生游標模式</string>
+    <string name="notification_default_artist">Background playback ready</string>
+
+    <!-- Menu Dialog -->
+    <string name="menu_title">DreamMusic Menu</string>
+    <string name="menu_switch_to_native">Switch to Native TV UI</string>
+    <string name="menu_switch_to_webview">Switch to WebView</string>
+    <string name="menu_toggle_cursor">Toggle Virtual Cursor</string>
+    <string name="menu_play_pause">Play / Pause</string>
+    <string name="menu_next_track">Next Track</string>
+    <string name="menu_prev_track">Previous Track</string>
+    <string name="menu_reload">Reload Page</string>
+    <string name="menu_home">Go to Apple Music Home</string>
+    <string name="menu_background">Continue in Background</string>
+    <string name="menu_language">Language</string>
+    <string name="menu_exit">Stop &amp; Exit</string>
+
+    <!-- Cursor & Auth Overlay -->
+    <string name="cursor_mode_on">Cursor Mode: D-Pad to move, OK to click, Back to exit</string>
+    <string name="cursor_mode_off">Cursor Mode: Off (back to D-Pad focus)</string>
+    <string name="auth_detected_cursor_on">Sign-in window detected, virtual cursor enabled</string>
+    <string name="auto_sign_in_loading">Opening Apple ID Sign-In window, please wait…</string>
+    <string name="toast_login_success">Signed in! Syncing region and library…</string>
+    <string name="toast_logout_success">Signed out and cleared login data</string>
+
+    <!-- Language Switcher -->
+    <string name="language_title">Language</string>
+    <string name="language_system">System Default</string>
+    <string name="language_zh_tw">繁體中文</string>
+    <string name="language_en">English</string>
+    <string name="sidebar_language">Language</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Navigation Tabs -->
+    <string name="tab_search">Search</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_playlists">Playlists</string>
+    <string name="tab_library">Library</string>
+    <string name="tab_now_playing">Now Playing</string>
+
+    <!-- Sidebar Actions -->
+    <string name="sidebar_more">More</string>
+    <string name="sidebar_expand">Expand Sidebar</string>
+    <string name="sidebar_collapse">Collapse Sidebar</string>
+    <string name="sidebar_resync">Resync Library</string>
+    <string name="sidebar_webview">WebView Mode</string>
+    <string name="sidebar_logout">Sign Out</string>
+    <string name="sidebar_exit">Stop &amp; Exit</string>
+    <string name="footer_concept">v%1$s • Concept by teddream.tw</string>
+    <string name="footer_dev">Built with Antigravity</string>
+
+    <!-- Auth / Onboarding -->
+    <string name="auth_timeout_title">Unable to connect to your Apple Music account</string>
+    <string name="auth_not_signed_in_title">Not signed in to Apple Music, or checking status…</string>
+    <string name="auth_connecting_title">Connecting to Apple Music…</string>
+    <string name="auth_timeout_desc">Connection timed out (over 1 minute). Please try signing in again or re-checking below.</string>
+    <string name="auth_onboarding_desc">If you haven\'t signed in yet, open WebView to sign in with your Apple ID. Your playlists will sync automatically.</string>
+    <string name="auth_retry_sign_in">Sign In Again</string>
+    <string name="auth_open_webview">Sign In via WebView</string>
+    <string name="auth_redetect">Re-check Sign-In</string>
+
+    <!-- Home & Library Sections -->
+    <string name="section_recently_played">Recently Played</string>
+    <string name="section_synced_playlists">Synced Playlists</string>
+    <string name="section_synced_playlists_count">Synced Playlists (%1$d)</string>
+    <string name="section_library_albums">Library Albums</string>
+    <string name="empty_home_hint">No data yet. Press "Resync Library" on the left or switch to WebView to verify sign-in.</string>
+    <string name="section_library_artists_count">Artists (%1$d)</string>
+    <string name="section_library_albums_count">Albums (%1$d)</string>
+    <string name="section_library_songs_count">Songs (%1$d)</string>
+    <string name="btn_full_album_list">All Albums</string>
+    <string name="title_full_album_list_count">All Albums (%1$d)</string>
+
+    <!-- Artist & Collection Detail -->
+    <string name="action_back">Back</string>
+    <string name="artist_page_subtitle">Artist • %1$d Albums</string>
+    <string name="section_albums_count">Albums (%1$d)</string>
+    <string name="section_top_songs">Top Songs</string>
+    <string name="empty_artist_hint">No albums or tracks found for this artist</string>
+    <string name="btn_play_all">Play All</string>
+    <string name="btn_show_full_album">Full Album</string>
+    <string name="btn_go_to_artist">Go to Artist</string>
+    <string name="cd_go_to_artist">Go to artist %1$s</string>
+    <string name="empty_collection_hint">No playable tracks in this list</string>
+
+    <!-- Search -->
+    <string name="search_placeholder">Search songs, artists, or playlists…</string>
+    <string name="search_artists">Artists</string>
+    <string name="search_songs">Songs</string>
+    <string name="search_albums">Albums</string>
+    <string name="search_playlists">Playlists</string>
+
+    <!-- Now Playing & Mini Player -->
+    <string name="nothing_playing">Nothing Playing</string>
+    <string name="choose_song_hint">Pick a song from Home or Playlists</string>
+    <string name="loading_track">Loading: %1$s</string>
+    <string name="please_wait">Please wait…</string>
+    <string name="default_track_label">Song</string>
+    <string name="btn_show_lyrics">Lyrics</string>
+    <string name="btn_close_lyrics">Close Lyrics</string>
+    <string name="cd_synced_lyrics">Synced Lyrics</string>
+    <string name="lyrics_unavailable">Time-synced lyrics are not available for this track</string>
+    <string name="cd_previous">Previous</string>
+    <string name="cd_next">Next</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_play_pause">Play/Pause</string>
+    <string name="cd_rewind_15">Rewind 15s</string>
+    <string name="cd_forward_15">Forward 15s</string>
+
+    <!-- Playback Errors & API Fallbacks -->
+    <string name="error_track_unavailable">This track is temporarily unavailable</string>
+    <string name="error_engine_not_ready">Playback engine is not ready yet, please try again</string>
+    <string name="error_region_unavailable">This track is not available in your account region</string>
+    <string name="unknown_artist">Unknown Artist</string>
+    <string name="unknown_song">Unknown Song</string>
+    <string name="untitled">Untitled</string>
 </resources>

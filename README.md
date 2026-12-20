@@ -38,6 +38,8 @@ An unofficial, Apple TV-inspired **Apple Music** client built for **Android TV /
 - **Seamless First-Time Login & Full Logout**
   - Auto-taps the Apple Music web Sign-In button using native Android `MotionEvent` (with a blocking loading overlay to prevent accidental remote presses), supports cross-origin Apple ID / 2FA modals via native virtual cursor, and automatically returns to Native TV Mode once authorized.
   - 1-minute connection timeout guidance and full **Logout** (clears cookies, `WebStorage`, cache, and in-memory state).
+- **Multi-Language UI (English & Traditional Chinese)**
+  - Follows your Android TV system language by default (English fallback for all other regions), with an in-app **Language** switcher in the sidebar and menu (`System Default` / `繁體中文` / `English`) that applies immediately without interrupting music playback.
 
 ## Tech Stack
 

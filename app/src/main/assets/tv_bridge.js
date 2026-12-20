@@ -440,7 +440,7 @@
 
     function notifyPlaybackError(message) {
         if (window.AndroidBridge && typeof window.AndroidBridge.onPlaybackError === 'function') {
-            window.AndroidBridge.onPlaybackError(String(message || '此歌曲暫時無法播放'));
+            window.AndroidBridge.onPlaybackError(String(message || 'ERR_TRACK_UNAVAILABLE'));
         }
     }
 
@@ -448,7 +448,7 @@
         const mk = getMusicKit();
         if (!mk) {
             console.error('[TVBridge] MusicKit not ready for playItem');
-            notifyPlaybackError('播放引擎尚未就緒，請稍候再試');
+            notifyPlaybackError('ERR_ENGINE_NOT_READY');
             return;
         }
         const seq = ++playRequestSeq;
@@ -478,7 +478,7 @@
                 }
             } catch (err2) {
                 console.error('[TVBridge] playItem fallback failed:', err2 && err2.message ? err2.message : err2);
-                notifyPlaybackError('此歌曲目前無法在你的地區播放');
+                notifyPlaybackError('ERR_REGION_UNAVAILABLE');
             }
         }
     }
@@ -487,7 +487,7 @@
         const mk = getMusicKit();
         if (!mk) {
             console.error('[TVBridge] MusicKit not ready for playSongs');
-            notifyPlaybackError('播放引擎尚未就緒，請稍候再試');
+            notifyPlaybackError('ERR_ENGINE_NOT_READY');
             return;
         }
         let ids = [];
@@ -559,7 +559,7 @@
             }
         }
 
-        notifyPlaybackError('此歌曲目前無法在你的帳號地區播放');
+        notifyPlaybackError('ERR_REGION_UNAVAILABLE');
     }
 
     function seekTo(seconds) {
@@ -780,7 +780,7 @@
         const mk = getMusicKit();
         const devToken = (mk && (mk.developerToken || (mk.api && mk.api.developerToken))) || extractDevTokenFromMeta() || '';
         const userToken = (mk && mk.musicUserToken) || '';
-        const storefront = (mk && (mk.storefrontId || mk.storefrontCountryCode)) || 'tw';
+        const storefront = (mk && (mk.storefrontId || mk.storefrontCountryCode)) || 'us';
         const authorized = Boolean(mk && mk.isAuthorized && userToken);
 
         const key = `${devToken.slice(0, 16)}|${userToken.slice(0, 16)}|${storefront}|${authorized}`;

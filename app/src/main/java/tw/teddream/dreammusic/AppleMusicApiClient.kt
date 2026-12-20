@@ -364,7 +364,7 @@ class AppleMusicApiClient {
             val id = obj.optString("id")
             if (id.isBlank()) continue
             val attrs = obj.optJSONObject("attributes") ?: continue
-            val name = attrs.optString("name").ifBlank { "未知藝人" }
+            val name = attrs.optString("name").ifBlank { "Unknown Artist" }
             val catalogObj = obj.optJSONObject("relationships")
                 ?.optJSONObject("catalog")
                 ?.optJSONArray("data")
@@ -407,7 +407,7 @@ class AppleMusicApiClient {
                 else -> defaultType
             }
             val attrs = obj.optJSONObject("attributes") ?: continue
-            val title = attrs.optString("name").ifBlank { "未命名" }
+            val title = attrs.optString("name").ifBlank { "Untitled" }
             val subtitle = attrs.optString("artistName")
                 .ifBlank { attrs.optString("curatorName") }
                 .ifBlank { attrs.optJSONObject("description")?.optString("short").orEmpty() }
@@ -443,8 +443,8 @@ class AppleMusicApiClient {
                 TrackItem(
                     id = id,
                     playId = playId,
-                    title = attrs.optString("name").ifBlank { "未知歌曲" },
-                    artist = attrs.optString("artistName").ifBlank { "未知藝人" },
+                    title = attrs.optString("name").ifBlank { "Unknown Song" },
+                    artist = attrs.optString("artistName").ifBlank { "Unknown Artist" },
                     album = attrs.optString("albumName"),
                     artworkUrl = resolveArtwork(attrs.optJSONObject("artwork"), 300),
                     durationMs = attrs.optLong("durationInMillis", 0L)
