@@ -1,11 +1,13 @@
 package tw.teddream.dreammusic
 
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,6 +58,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -92,10 +95,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -105,6 +111,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -186,6 +195,7 @@ fun NativeTvApp(
     var lastSyncedTime by remember { mutableStateOf<String?>(null) }
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showAboutScreen by remember { mutableStateOf(false) }
+    var qrPopupTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var recentlyPlayed by remember { mutableStateOf<List<MediaCardItem>>(emptyList()) }
     var playlists by remember { mutableStateOf<List<MediaCardItem>>(emptyList()) }
     var libraryArtists by remember { mutableStateOf<List<ArtistItem>>(emptyList()) }
@@ -483,9 +493,13 @@ fun NativeTvApp(
         }
     }
 
-    LaunchedEffect(showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused) {
+    LaunchedEffect(qrPopupTarget, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused) {
         onRegisterBackHandler {
             when {
+                qrPopupTarget != null -> {
+                    qrPopupTarget = null
+                    true
+                }
                 showLanguagePicker -> {
                     showLanguagePicker = false
                     true
@@ -612,7 +626,10 @@ fun NativeTvApp(
                         .fillMaxWidth()
                 ) {
                     if (showAboutScreen) {
-                        AboutScreen(onBack = { showAboutScreen = false })
+                        AboutScreen(
+                            onBack = { showAboutScreen = false },
+                            onShowQrCode = { title, url -> qrPopupTarget = title to url }
+                        )
                     } else if (!creds.isAuthorized && currentTab != TvTab.SETTINGS) {
                         AuthRequiredView(
                             hasDevToken = creds.developerToken.isNotBlank(),
@@ -881,6 +898,15 @@ fun NativeTvApp(
                 onDismiss = { showLanguagePicker = false }
             )
         }
+
+        if (qrPopupTarget != null) {
+            val (qrTitle, qrUrl) = qrPopupTarget!!
+            QrCodeOverlay(
+                title = qrTitle,
+                url = qrUrl,
+                onDismiss = { qrPopupTarget = null }
+            )
+        }
     }
     }
 }
@@ -939,11 +965,11 @@ private fun Sidebar(
                         .background(Color(0xFFD9D9D9)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "D.",
-                        color = Color.Black,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                    Icon(
+                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        contentDescription = "DreamMusic",
+                        tint = Color.Black,
+                        modifier = Modifier.size(34.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -970,11 +996,11 @@ private fun Sidebar(
                     .background(Color(0xFFD9D9D9)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "D.",
-                    color = Color.Black,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
+                Icon(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "DreamMusic",
+                    tint = Color.Black,
+                    modifier = Modifier.size(36.dp)
                 )
             }
         }
@@ -3251,14 +3277,15 @@ private fun LanguagePickerOverlay(
 
 @Composable
 private fun AboutScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onShowQrCode: (title: String, url: String) -> Unit
 ) {
     val context = LocalContext.current
     val versionName = remember(context) {
         try {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.10.0"
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "2.11.0"
         } catch (_: Exception) {
-            "2.10.0"
+            "2.11.0"
         }
     }
     val backFocusRequester = remember { FocusRequester() }
@@ -3290,11 +3317,11 @@ private fun AboutScreen(
                     .background(Color(0xFFD9D9D9)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "D.",
-                    color = Color.Black,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
+                Icon(
+                    painter = painterResource(R.drawable.ic_launcher_foreground),
+                    contentDescription = "DreamMusic",
+                    tint = Color.Black,
+                    modifier = Modifier.size(56.dp)
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -3321,8 +3348,13 @@ private fun AboutScreen(
             contentPadding = PaddingValues(bottom = 28.dp)
         ) {
             item {
+                val conceptLabel = stringResource(R.string.about_concept_label)
                 AboutInfoCard(title = stringResource(R.string.about_section_credits)) {
-                    AboutKeyValueRow(stringResource(R.string.about_concept_label), "teddream.tw")
+                    AboutLinkRow(
+                        label = conceptLabel,
+                        value = "https://teddream.tw/",
+                        onClick = { onShowQrCode("teddream.tw", "https://teddream.tw/") }
+                    )
                     AboutKeyValueRow(stringResource(R.string.about_dev_label), "Antigravity")
                     AboutKeyValueRow(stringResource(R.string.about_version_label), "v$versionName")
                     AboutKeyValueRow(stringResource(R.string.about_package_label), context.packageName)
@@ -3337,10 +3369,12 @@ private fun AboutScreen(
                 }
             }
             item {
+                val githubLabel = stringResource(R.string.about_github_label)
                 AboutInfoCard(title = stringResource(R.string.about_section_project)) {
-                    AboutKeyValueRow(
-                        stringResource(R.string.about_github_label),
-                        "https://github.com/nnwa1689/DreamMusic"
+                    AboutLinkRow(
+                        label = githubLabel,
+                        value = "https://github.com/nnwa1689/DreamMusic",
+                        onClick = { onShowQrCode("DreamMusic GitHub", "https://github.com/nnwa1689/DreamMusic") }
                     )
                     AboutKeyValueRow(stringResource(R.string.about_license_label), "MIT License")
                     Spacer(modifier = Modifier.height(4.dp))
@@ -3367,19 +3401,11 @@ private fun AboutInfoCard(
     title: String,
     content: @Composable () -> Unit
 ) {
-    var focused by remember { mutableStateOf(false) }
-    val bgColor = if (focused) Color.White.copy(alpha = 0.16f) else FrostedItemDark
     Column(
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .frostedGlass(shape = RoundedCornerShape(18.dp), color = bgColor)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
+            .frostedGlass(shape = RoundedCornerShape(18.dp), color = FrostedItemDark)
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         Text(
@@ -3389,6 +3415,173 @@ private fun AboutInfoCard(
             fontWeight = FontWeight.SemiBold
         )
         content()
+    }
+}
+
+@Composable
+private fun AboutLinkRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.015f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "aboutLinkScale"
+    )
+    val bgColor = if (focused) FocusPillWhite else Color.White.copy(alpha = 0.09f)
+    val labelColor = if (focused) Color(0xFF44444A) else TextSecondary
+    val valueColor = if (focused) FocusInkDark else TextPrimary
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .frostedGlass(shape = RoundedCornerShape(12.dp), color = bgColor)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, color = labelColor, fontSize = 12.sp)
+            Text(
+                text = value,
+                color = valueColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = stringResource(R.string.about_tap_for_qr),
+            color = labelColor,
+            fontSize = 12.sp
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Icon(
+            imageVector = Icons.Filled.QrCode2,
+            contentDescription = null,
+            tint = valueColor,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun QrCodeOverlay(
+    title: String,
+    url: String,
+    onDismiss: () -> Unit
+) {
+    val closeFocusRequester = remember { FocusRequester() }
+    val qrBitmap = remember(url) { generateQrCodeBitmap(url, 480) }
+
+    LaunchedEffect(Unit) {
+        try {
+            closeFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .width(420.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color(0xEB1C1C20)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 28.dp, vertical = 24.dp)
+        ) {
+            Text(
+                text = title,
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.qr_scan_hint),
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+
+            if (qrBitmap != null) {
+                Box(
+                    modifier = Modifier
+                        .size(210.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.White)
+                        .padding(12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = qrBitmap,
+                        contentDescription = url,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = url,
+                color = Color.White.copy(alpha = 0.78f),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+            TvActionButton(
+                text = stringResource(R.string.close),
+                primary = false,
+                modifier = Modifier.focusRequester(closeFocusRequester),
+                onClick = onDismiss
+            )
+        }
+    }
+}
+
+private fun generateQrCodeBitmap(content: String, sizePx: Int): ImageBitmap? {
+    return try {
+        val hints = mapOf(EncodeHintType.MARGIN to 1)
+        val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
+        val pixels = IntArray(sizePx * sizePx)
+        for (y in 0 until sizePx) {
+            val offset = y * sizePx
+            for (x in 0 until sizePx) {
+                pixels[offset + x] = if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            }
+        }
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.RGB_565)
+        bmp.setPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
+        bmp.asImageBitmap()
+    } catch (_: Exception) {
+        null
     }
 }
 

@@ -5,17 +5,25 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- teddream.tw Bauhaus monochrome family style: bold geometric "D." centered in 66dp safe circle -->
-    <group android:translateX="-1.0">
-        <!-- Geometric bold D (evenOdd cutout for uniform 9.5 stroke weight) -->
+    <!-- Unified Bauhaus D + Musical Note monogram: the D's vertical stem IS the note stem, -->
+    <!-- flowing seamlessly into a tilted musical notehead at the bottom-left baseline. -->
+    <group
+        android:translateX="2.0"
+        android:translateY="1.0">
+        <!-- Bold geometric D (outer r=20, inner r=12, uniform 8.0 stroke, y=33..73) -->
         <path
             android:fillColor="#000000"
             android:fillType="evenOdd"
-            android:pathData="M30,33 L43,33 A21,21 0 0,1 43,75 L30,75 Z M39.5,42.5 L43,42.5 A11.5,11.5 0 0,1 43,65.5 L39.5,65.5 Z" />
+            android:pathData="M44,33 L54,33 A20,20 0 0,1 54,73 L44,73 Z M52,41 L54,41 A12,12 0 0,1 54,65 L52,65 Z" />
 
-        <!-- Signature teddream.tw solid circular dot aligned to baseline -->
-        <path
-            android:fillColor="#000000"
-            android:pathData="M73.5,62 A6.5,6.5 0 1,0 73.5,75 A6.5,6.5 0 1,0 73.5,62 Z" />
+        <!-- Tilted oval musical notehead fused seamlessly to the bottom-left of the D stem -->
+        <group
+            android:pivotX="40.5"
+            android:pivotY="65.0"
+            android:rotation="-18">
+            <path
+                android:fillColor="#000000"
+                android:pathData="M29.5,65 A11,8.2 0 1,0 51.5,65 A11,8.2 0 1,0 29.5,65 Z" />
+        </group>
     </group>
 </vector>

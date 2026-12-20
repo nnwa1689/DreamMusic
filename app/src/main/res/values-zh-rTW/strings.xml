@@ -79,6 +79,9 @@
     <string name="about_license_label">開源授權</string>
     <string name="about_copyright">© 2026 teddream.tw．依 MIT 授權條款開源發佈。</string>
     <string name="about_disclaimer">DreamMusic 為個人與學習導向之非官方獨立開源專案，與 Apple Inc. 無任何關聯、合作或授權關係。</string>
+    <string name="about_tap_for_qr">按確定顯示 QR Code</string>
+    <string name="qr_scan_hint">請使用手機相機掃描開啟網頁</string>
+    <string name="close">關閉</string>
 
     <!-- Sidebar Actions -->
     <string name="sidebar_more">更多功能</string>

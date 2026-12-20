@@ -79,6 +79,9 @@
     <string name="about_license_label">License</string>
     <string name="about_copyright">© 2026 teddream.tw. Released under the MIT License.</string>
     <string name="about_disclaimer">DreamMusic is an unofficial, independent open-source project for personal and educational use. It is not affiliated with, endorsed by, or sponsored by Apple Inc.</string>
+    <string name="about_tap_for_qr">Press OK for QR Code</string>
+    <string name="qr_scan_hint">Scan with your phone camera to open</string>
+    <string name="close">Close</string>
 
     <!-- Sidebar Actions -->
     <string name="sidebar_more">More</string>
