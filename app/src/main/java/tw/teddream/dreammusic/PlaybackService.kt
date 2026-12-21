@@ -24,9 +24,14 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebStorage
 import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -90,6 +95,23 @@ class PlaybackService : Service() {
     private val _playbackTimeSec = MutableStateFlow(0.0)
     val playbackTimeSec: StateFlow<Double> = _playbackTimeSec.asStateFlow()
 
+    // 0 = Off, 1 = Repeat One, 2 = Repeat All (infinite playlist playback)
+    private val _repeatMode = MutableStateFlow(0)
+    val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
+
+    private val _shuffleEnabled = MutableStateFlow(false)
+    val shuffleEnabled: StateFlow<Boolean> = _shuffleEnabled.asStateFlow()
+
+    private val _autoplayEnabled = MutableStateFlow(false)
+    val autoplayEnabled: StateFlow<Boolean> = _autoplayEnabled.asStateFlow()
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val autoplayApiClient = AppleMusicApiClient()
+    private val recentAutoplayIds = ArrayDeque<String>()
+    private var lastNonEmptySongId: String = ""
+    private var lastNonEmptyArtist: String = ""
+    private var isFetchingAutoplay: Boolean = false
+
     private val _authCredentials = MutableStateFlow(AuthCredentials())
     val authCredentials: StateFlow<AuthCredentials> = _authCredentials.asStateFlow()
 
@@ -100,6 +122,10 @@ class PlaybackService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        val prefs = getSharedPreferences("dreammusic_tv_prefs", Context.MODE_PRIVATE)
+        _repeatMode.value = prefs.getInt("repeat_mode", 0).coerceIn(0, 2)
+        _shuffleEnabled.value = prefs.getBoolean("shuffle_enabled", false)
+        _autoplayEnabled.value = prefs.getBoolean("autoplay_enabled", false)
         currentTitle = getString(R.string.notification_default_title)
         currentArtist = getString(R.string.notification_default_artist)
 
@@ -124,6 +150,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "PlaybackService destroying")
+        serviceScope.cancel()
         CookieManager.getInstance().flush()
         releaseWakeLock()
         mediaSession.isActive = false
@@ -280,7 +307,71 @@ class PlaybackService : Service() {
         }
     }
 
+    fun cycleRepeatMode(): Int {
+        // Cycle: Off (0) -> Repeat All / Infinite (2) -> Repeat One (1) -> Off (0)
+        val next = when (_repeatMode.value) {
+            0 -> 2
+            2 -> 1
+            else -> 0
+        }
+        setRepeatMode(next)
+        return next
+    }
+
+    fun setRepeatMode(mode: Int) {
+        val clamped = mode.coerceIn(0, 2)
+        _repeatMode.value = clamped
+        getSharedPreferences("dreammusic_tv_prefs", Context.MODE_PRIVATE)
+            .edit().putInt("repeat_mode", clamped).apply()
+        mainHandler.post {
+            webView?.evaluateJavascript("window.__tvBridge && window.__tvBridge.setRepeatMode($clamped);", null)
+        }
+    }
+
+    fun toggleShuffle(): Boolean {
+        val next = !_shuffleEnabled.value
+        setShuffleEnabled(next)
+        return next
+    }
+
+    fun setShuffleEnabled(enabled: Boolean) {
+        _shuffleEnabled.value = enabled
+        getSharedPreferences("dreammusic_tv_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("shuffle_enabled", enabled).apply()
+        mainHandler.post {
+            webView?.evaluateJavascript("window.__tvBridge && window.__tvBridge.setShuffleMode($enabled);", null)
+        }
+    }
+
+    fun toggleAutoplay(): Boolean {
+        val next = !_autoplayEnabled.value
+        setAutoplayEnabled(next)
+        return next
+    }
+
+    fun setAutoplayEnabled(enabled: Boolean) {
+        _autoplayEnabled.value = enabled
+        getSharedPreferences("dreammusic_tv_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("autoplay_enabled", enabled).apply()
+        mainHandler.post {
+            webView?.evaluateJavascript("window.__tvBridge && window.__tvBridge.setAutoplay($enabled);", null)
+        }
+    }
+
+    fun syncPlaybackModes() {
+        val r = _repeatMode.value
+        val s = _shuffleEnabled.value
+        val a = _autoplayEnabled.value
+        mainHandler.post {
+            webView?.evaluateJavascript(
+                "window.__tvBridge && (window.__tvBridge.setRepeatMode($r), window.__tvBridge.setShuffleMode($s), window.__tvBridge.setAutoplay($a));",
+                null
+            )
+        }
+    }
+
     fun refreshCredentials() {
+        syncPlaybackModes()
         mainHandler.post {
             webView?.evaluateJavascript("window.__tvBridge && window.__tvBridge.refreshCredentials();", null)
         }
@@ -483,6 +574,17 @@ class PlaybackService : Service() {
                     playing != prev.isPlaying ||
                     kotlin.math.abs(durationSec - prev.durationSec) > 0.5
 
+                if (resolvedSongId.isNotBlank()) {
+                    lastNonEmptySongId = resolvedSongId
+                    if (recentAutoplayIds.lastOrNull() != resolvedSongId) {
+                        recentAutoplayIds.addLast(resolvedSongId)
+                        while (recentAutoplayIds.size > 40) recentAutoplayIds.removeFirst()
+                    }
+                }
+                if (resolvedArtist.isNotBlank()) {
+                    lastNonEmptyArtist = resolvedArtist
+                }
+
                 if (metaChanged) {
                     _playbackState.value = PlaybackUiState(
                         songId = resolvedSongId,
@@ -542,16 +644,45 @@ class PlaybackService : Service() {
         @JavascriptInterface
         fun onPlaybackEnded() {
             mainHandler.post {
-                releaseWakeLock()
-                currentTitle = getString(R.string.notification_default_title)
-                currentArtist = getString(R.string.notification_default_artist)
-                currentAlbum = ""
-                isPlaying = false
-                _playbackState.value = PlaybackUiState()
-                _playbackTimeSec.value = 0.0
-                updateMediaSessionState()
-                updateNotification()
+                // If Autoplay (infinite playback) is enabled and Repeat is Off, automatically queue related tracks
+                if (_autoplayEnabled.value && _repeatMode.value == 0 && _authCredentials.value.isAuthorized && !isFetchingAutoplay) {
+                    isFetchingAutoplay = true
+                    val seedSongId = lastNonEmptySongId
+                    val seedArtist = lastNonEmptyArtist
+                    val exclude = recentAutoplayIds.toSet()
+                    val creds = _authCredentials.value
+                    serviceScope.launch {
+                        val nextIds = autoplayApiClient.getAutoplayNextTracks(
+                            lastSongId = seedSongId,
+                            lastArtist = seedArtist,
+                            excludeIds = exclude,
+                            creds = creds
+                        )
+                        isFetchingAutoplay = false
+                        if (nextIds.isNotEmpty()) {
+                            playSongs(nextIds, startIndex = 0)
+                        } else {
+                            clearEndedPlaybackState()
+                        }
+                    }
+                    return@post
+                }
+                clearEndedPlaybackState()
             }
+        }
+    }
+
+    private fun clearEndedPlaybackState() {
+        mainHandler.post {
+            releaseWakeLock()
+            currentTitle = getString(R.string.notification_default_title)
+            currentArtist = getString(R.string.notification_default_artist)
+            currentAlbum = ""
+            isPlaying = false
+            _playbackState.value = PlaybackUiState()
+            _playbackTimeSec.value = 0.0
+            updateMediaSessionState()
+            updateNotification()
         }
     }
 }

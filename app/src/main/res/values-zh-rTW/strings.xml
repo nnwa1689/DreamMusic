@@ -197,4 +197,24 @@
     <string name="track_sort_title_asc">歌名 (A–Z)</string>
     <string name="track_sort_artist_asc">藝人 (A–Z)</string>
     <string name="track_sort_favorites">喜好項目優先</string>
+
+    <!-- Repeat & Shuffle -->
+    <string name="btn_shuffle_play">隨機播放</string>
+    <string name="cd_shuffle">隨機播放</string>
+    <string name="cd_repeat">循環播放</string>
+    <string name="toast_shuffle_on">隨機播放：開啟</string>
+    <string name="toast_shuffle_off">隨機播放：關閉</string>
+    <string name="toast_repeat_off">循環播放：關閉</string>
+    <string name="toast_repeat_all">列表循環：重複播放此清單</string>
+    <string name="toast_repeat_one">單曲循環：重複播放目前歌曲</string>
+    <string name="btn_repeat_off">循環：關閉</string>
+    <string name="btn_repeat_all">列表循環</string>
+    <string name="btn_repeat_one">單曲循環</string>
+    <string name="btn_shuffle_on">隨機：開啟</string>
+    <string name="btn_shuffle_off">隨機：關閉</string>
+    <string name="btn_autoplay_on">無限播放：開</string>
+    <string name="btn_autoplay_off">無限播放：關</string>
+    <string name="cd_autoplay">無限播放（自動接續相似歌曲）</string>
+    <string name="toast_autoplay_on">無限播放：開啟（播畢後自動接續相似歌曲）</string>
+    <string name="toast_autoplay_off">無限播放：關閉</string>
 </resources>

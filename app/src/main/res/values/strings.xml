@@ -197,4 +197,24 @@
     <string name="track_sort_title_asc">Title (A–Z)</string>
     <string name="track_sort_artist_asc">Artist (A–Z)</string>
     <string name="track_sort_favorites">Favorites First</string>
+
+    <!-- Repeat & Shuffle -->
+    <string name="btn_shuffle_play">Shuffle</string>
+    <string name="cd_shuffle">Shuffle</string>
+    <string name="cd_repeat">Repeat</string>
+    <string name="toast_shuffle_on">Shuffle: On</string>
+    <string name="toast_shuffle_off">Shuffle: Off</string>
+    <string name="toast_repeat_off">Repeat: Off</string>
+    <string name="toast_repeat_all">Repeat: All</string>
+    <string name="toast_repeat_one">Repeat: One Track</string>
+    <string name="btn_repeat_off">Repeat: Off</string>
+    <string name="btn_repeat_all">Repeat: All</string>
+    <string name="btn_repeat_one">Repeat: One</string>
+    <string name="btn_shuffle_on">Shuffle: On</string>
+    <string name="btn_shuffle_off">Shuffle: Off</string>
+    <string name="btn_autoplay_on">Autoplay: On</string>
+    <string name="btn_autoplay_off">Autoplay: Off</string>
+    <string name="cd_autoplay">Autoplay (Infinite Playback)</string>
+    <string name="toast_autoplay_on">Autoplay: On (will keep playing similar songs)</string>
+    <string name="toast_autoplay_off">Autoplay: Off</string>
 </resources>

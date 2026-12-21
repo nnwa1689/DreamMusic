@@ -205,6 +205,9 @@ class MainActivity : AppCompatActivity() {
             NativeTvApp(
                 playbackStateFlow = service.playbackState,
                 playbackTimeSecFlow = service.playbackTimeSec,
+                repeatModeFlow = service.repeatMode,
+                shuffleEnabledFlow = service.shuffleEnabled,
+                autoplayEnabledFlow = service.autoplayEnabled,
                 authCredentialsFlow = service.authCredentials,
                 apiClient = apiClient,
                 onPlayItem = { type, id, startIdx ->
@@ -218,6 +221,26 @@ class MainActivity : AppCompatActivity() {
                 onNext = { service.nextTrack() },
                 onPrevious = { service.previousTrack() },
                 onSeekTo = { sec -> service.seekTo(sec) },
+                onCycleRepeat = {
+                    val next = service.cycleRepeatMode()
+                    val msgRes = when (next) {
+                        2 -> R.string.toast_repeat_all
+                        1 -> R.string.toast_repeat_one
+                        else -> R.string.toast_repeat_off
+                    }
+                    Toast.makeText(this@MainActivity, getString(msgRes), Toast.LENGTH_SHORT).show()
+                },
+                onToggleShuffle = {
+                    val enabled = service.toggleShuffle()
+                    val msgRes = if (enabled) R.string.toast_shuffle_on else R.string.toast_shuffle_off
+                    Toast.makeText(this@MainActivity, getString(msgRes), Toast.LENGTH_SHORT).show()
+                },
+                onSetShuffle = { enabled -> service.setShuffleEnabled(enabled) },
+                onToggleAutoplay = {
+                    val enabled = service.toggleAutoplay()
+                    val msgRes = if (enabled) R.string.toast_autoplay_on else R.string.toast_autoplay_off
+                    Toast.makeText(this@MainActivity, getString(msgRes), Toast.LENGTH_SHORT).show()
+                },
                 onRefreshCredentials = { service.refreshCredentials() },
                 onSwitchToWebView = {
                     val needLogin = !service.authCredentials.value.isAuthorized

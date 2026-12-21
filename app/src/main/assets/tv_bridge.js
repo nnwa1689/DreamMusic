@@ -413,6 +413,53 @@
     let playRequestSeq = 0;
     let lastPlayRequestAt = 0;
     let reportedEnded = false;
+    let desiredRepeatMode = 0; // 0 = off, 1 = one, 2 = all
+    let desiredShuffleMode = 0; // 0 = off, 1 = songs
+    let desiredAutoplay = false;
+
+    function applyPlaybackModes(mk) {
+        if (!mk) return;
+        try {
+            if ('repeatMode' in mk) {
+                mk.repeatMode = desiredRepeatMode;
+            }
+        } catch (_) {}
+        try {
+            if ('shuffleMode' in mk) {
+                mk.shuffleMode = desiredShuffleMode;
+            }
+        } catch (_) {}
+        try {
+            if ('autoplayEnabled' in mk) {
+                mk.autoplayEnabled = desiredAutoplay;
+            }
+        } catch (_) {}
+    }
+
+    function setRepeatMode(mode) {
+        const m = Number(mode);
+        desiredRepeatMode = (m === 1 || m === 2) ? m : 0;
+        const mk = getMusicKit();
+        if (mk) {
+            try { mk.repeatMode = desiredRepeatMode; } catch (_) {}
+        }
+    }
+
+    function setShuffleMode(enabled) {
+        desiredShuffleMode = enabled ? 1 : 0;
+        const mk = getMusicKit();
+        if (mk) {
+            try { mk.shuffleMode = desiredShuffleMode; } catch (_) {}
+        }
+    }
+
+    function setAutoplay(enabled) {
+        desiredAutoplay = Boolean(enabled);
+        const mk = getMusicKit();
+        if (mk) {
+            try { mk.autoplayEnabled = desiredAutoplay; } catch (_) {}
+        }
+    }
 
     function sleep(ms) {
         return new Promise(resolve => setTimeout(resolve, ms));
@@ -466,6 +513,7 @@
             try { await mk.stop(); } catch (_) {}
             if (seq !== playRequestSeq) return;
             await mk.setQueue(opts);
+            applyPlaybackModes(mk);
             await ensurePlaying(mk, seq);
         } catch (err) {
             console.error('[TVBridge] playItem failed:', type, id, err && err.message ? err.message : err);
@@ -514,6 +562,7 @@
                 try { await mk.stop(); } catch (_) {}
                 if (seq !== playRequestSeq) return;
                 await mk.setQueue(opts);
+                applyPlaybackModes(mk);
                 await ensurePlaying(mk, seq);
                 return;
             } catch (colErr) {
@@ -529,6 +578,7 @@
                 try { await mk.stop(); } catch (_) {}
                 if (seq !== playRequestSeq) return;
                 await mk.setQueue({ songs: catalogWindowIds, startWith: 0 });
+                applyPlaybackModes(mk);
                 await ensurePlaying(mk, seq);
                 return;
             } catch (err) {
@@ -901,6 +951,33 @@
             const isSwitchingTrack = (Date.now() - lastPlayRequestAt) < 5000;
 
             if (isQueueFinished && !isSwitchingTrack) {
+                // Infinite playlist loop (repeatMode === 2) fallback if MusicKit didn't auto-wrap
+                if (desiredRepeatMode === 2 && mk.queue && mk.queue.items && mk.queue.items.length > 0) {
+                    lastPlayRequestAt = Date.now();
+                    reportedEnded = false;
+                    try {
+                        mk.repeatMode = 2;
+                        if (typeof mk.changeToMediaAtIndex === 'function') {
+                            mk.changeToMediaAtIndex(0).then(() => mk.play()).catch(() => {});
+                        } else {
+                            mk.play().catch(() => {});
+                        }
+                    } catch (_) {}
+                    return;
+                }
+                if (desiredRepeatMode === 1 && item) {
+                    lastPlayRequestAt = Date.now();
+                    reportedEnded = false;
+                    try {
+                        mk.repeatMode = 1;
+                        if (typeof mk.seekToTime === 'function') {
+                            mk.seekToTime(0).then(() => mk.play()).catch(() => {});
+                        } else {
+                            mk.play().catch(() => {});
+                        }
+                    } catch (_) {}
+                    return;
+                }
                 if (!reportedEnded) {
                     reportedEnded = true;
                     lastReportKey = '';
@@ -974,6 +1051,9 @@
         playItem,
         playSongs,
         seekTo,
+        setRepeatMode,
+        setShuffleMode,
+        setAutoplay,
         triggerSignIn,
         getSignInButtonRatio,
         signOut,

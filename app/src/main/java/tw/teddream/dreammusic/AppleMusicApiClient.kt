@@ -568,6 +568,55 @@ class AppleMusicApiClient {
         return queryAlbum(combined) ?: if (artistName.isNotBlank()) queryAlbum(cleanedAlbum) else null
     }
 
+    /**
+     * Fetches a fresh batch of related catalog song IDs for infinite Autoplay
+     * based on the last played artist/track, excluding recently played IDs.
+     */
+    suspend fun getAutoplayNextTracks(
+        lastSongId: String,
+        lastArtist: String,
+        excludeIds: Set<String>,
+        creds: AuthCredentials
+    ): List<String> {
+        if (!creds.isAuthorized) return emptyList()
+        val candidates = linkedSetOf<String>()
+
+        // 1. Artist's top songs
+        if (lastArtist.isNotBlank()) {
+            val artist = findArtistByName(lastArtist, creds)
+            if (artist != null) {
+                val detail = getArtistDetail(artist, creds)
+                detail.topSongs.forEach { t ->
+                    if (t.playId.isNotBlank() && !t.playId.startsWith("i.")) candidates.add(t.playId)
+                }
+            }
+            // 2. Catalog search for related songs by artist/collaborations
+            val encoded = URLEncoder.encode(lastArtist.trim(), "UTF-8")
+            val searchJson = getJson(
+                "/v1/catalog/${creds.storefront}/search?term=$encoded&types=songs&limit=25",
+                creds
+            )
+            val songs = parseTrackArray(
+                searchJson?.optJSONObject("results")?.optJSONObject("songs")?.optJSONArray("data")
+            )
+            songs.forEach { t ->
+                if (t.playId.isNotBlank() && !t.playId.startsWith("i.")) candidates.add(t.playId)
+            }
+        }
+
+        // 3. Fallback: mix in user's library songs if catalog search returned few results
+        if (candidates.size < 8) {
+            val libSongs = getLibrarySongs(creds)
+            libSongs.forEach { t ->
+                if (t.playId.isNotBlank() && !t.playId.startsWith("i.")) candidates.add(t.playId)
+            }
+        }
+
+        val excluded = excludeIds + lastSongId
+        val fresh = candidates.filterNot { excluded.contains(it) }.shuffled()
+        return if (fresh.isNotEmpty()) fresh.take(25) else candidates.filterNot { it == lastSongId }.shuffled().take(25)
+    }
+
     suspend fun searchCatalog(query: String, creds: AuthCredentials): SearchResults {
         if (query.isBlank()) return SearchResults()
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")

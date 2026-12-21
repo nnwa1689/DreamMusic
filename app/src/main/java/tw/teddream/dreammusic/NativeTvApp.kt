@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -64,8 +66,11 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Star
@@ -97,6 +102,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -182,6 +188,9 @@ enum class TvTab(@StringRes val labelRes: Int, val icon: ImageVector) {
 fun NativeTvApp(
     playbackStateFlow: StateFlow<PlaybackUiState>,
     playbackTimeSecFlow: StateFlow<Double>,
+    repeatModeFlow: StateFlow<Int>,
+    shuffleEnabledFlow: StateFlow<Boolean>,
+    autoplayEnabledFlow: StateFlow<Boolean>,
     authCredentialsFlow: StateFlow<AuthCredentials>,
     apiClient: AppleMusicApiClient,
     onPlayItem: (type: String, id: String, startIndex: Int) -> Unit,
@@ -191,6 +200,10 @@ fun NativeTvApp(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeekTo: (Double) -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onSetShuffle: (Boolean) -> Unit,
+    onToggleAutoplay: () -> Unit,
     onRefreshCredentials: () -> Unit,
     onSwitchToWebView: () -> Unit,
     currentLanguageTag: String,
@@ -200,6 +213,9 @@ fun NativeTvApp(
     onRegisterBackHandler: ((() -> Boolean)?) -> Unit
 ) {
     val playback by playbackStateFlow.collectAsState()
+    val repeatMode by repeatModeFlow.collectAsState()
+    val shuffleEnabled by shuffleEnabledFlow.collectAsState()
+    val autoplayEnabled by autoplayEnabledFlow.collectAsState()
     val creds by authCredentialsFlow.collectAsState()
     val scope = rememberCoroutineScope()
 
@@ -796,6 +812,24 @@ fun NativeTvApp(
                                     triggerPlayItem(activeCol.type, activeCol.id, 0, activeCol.title)
                                 }
                             },
+                            onShufflePlay = if (displayedTracks.isNotEmpty()) {
+                                {
+                                    onSetShuffle(true)
+                                    val shuffled = displayedTracks.shuffled()
+                                    val ids = shuffled.map { it.playId }
+                                    val first = shuffled.first()
+                                    triggerPlaySongs(
+                                        ids = ids,
+                                        startIndex = 0,
+                                        label = first.title,
+                                        fallbackLibId = first.id
+                                    )
+                                }
+                            } else null,
+                            repeatMode = repeatMode,
+                            onCycleRepeat = onCycleRepeat,
+                            autoplayEnabled = autoplayEnabled,
+                            onToggleAutoplay = onToggleAutoplay,
                             onShowCompleteAlbum = if (activeCol.rawType == "library-albums" || activeCol.id.startsWith("l.")) {
                                 {
                                     val libId = activeCol.id
@@ -943,6 +977,12 @@ fun NativeTvApp(
                                 onNext = onNext,
                                 onPrevious = onPrevious,
                                 onSeekTo = onSeekTo,
+                                repeatMode = repeatMode,
+                                shuffleEnabled = shuffleEnabled,
+                                autoplayEnabled = autoplayEnabled,
+                                onCycleRepeat = onCycleRepeat,
+                                onToggleShuffle = onToggleShuffle,
+                                onToggleAutoplay = onToggleAutoplay,
                                 onArtistClick = ::openArtistByName,
                                 onAlbumClick = { albumName -> openAlbumByName(albumName, playback.artist) },
                                 isFavorite = playback.songId.isNotBlank() && favoriteSongIds.contains(playback.songId),
@@ -2010,6 +2050,11 @@ private fun CollectionDetailScreen(
     loadingTrackId: String?,
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
+    onShufflePlay: (() -> Unit)? = null,
+    repeatMode: Int = 0,
+    onCycleRepeat: (() -> Unit)? = null,
+    autoplayEnabled: Boolean = false,
+    onToggleAutoplay: (() -> Unit)? = null,
     onShowCompleteAlbum: (() -> Unit)? = null,
     onArtistClick: (String) -> Unit,
     isPinned: Boolean = false,
@@ -2075,14 +2120,51 @@ private fun CollectionDetailScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
                     TvActionButton(
                         text = stringResource(R.string.btn_play_all),
                         primary = true,
                         modifier = Modifier.focusRequester(playAllFocusRequester),
                         onClick = onPlayAll
                     )
+                    if (onShufflePlay != null) {
+                        TvActionButton(
+                            text = stringResource(R.string.btn_shuffle_play),
+                            icon = Icons.Filled.Shuffle,
+                            primary = false,
+                            onClick = onShufflePlay
+                        )
+                    }
+                    if (onCycleRepeat != null) {
+                        val repeatLabelRes = when (repeatMode) {
+                            2 -> R.string.btn_repeat_all
+                            1 -> R.string.btn_repeat_one
+                            else -> R.string.btn_repeat_off
+                        }
+                        TvActionButton(
+                            text = stringResource(repeatLabelRes),
+                            icon = if (repeatMode == 1) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                            iconTintOverride = if (repeatMode != 0) ApplePink else null,
+                            primary = false,
+                            onClick = onCycleRepeat
+                        )
+                    }
+                    if (onToggleAutoplay != null) {
+                        TvActionButton(
+                            text = stringResource(if (autoplayEnabled) R.string.btn_autoplay_on else R.string.btn_autoplay_off),
+                            icon = Icons.Filled.AllInclusive,
+                            iconTintOverride = if (autoplayEnabled) ApplePink else null,
+                            primary = false,
+                            onClick = onToggleAutoplay
+                        )
+                    }
                     if (onShowCompleteAlbum != null) {
                         TvActionButton(
                             text = stringResource(R.string.btn_show_full_album),
@@ -2429,6 +2511,12 @@ private fun NowPlayingScreen(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeekTo: (Double) -> Unit,
+    repeatMode: Int = 0,
+    shuffleEnabled: Boolean = false,
+    autoplayEnabled: Boolean = false,
+    onCycleRepeat: () -> Unit = {},
+    onToggleShuffle: () -> Unit = {},
+    onToggleAutoplay: () -> Unit = {},
     onArtistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit = {},
     isFavorite: Boolean = false,
@@ -2520,8 +2608,14 @@ private fun NowPlayingScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    TvIconButton(
+                        icon = Icons.Filled.Shuffle,
+                        contentDescription = stringResource(R.string.cd_shuffle),
+                        iconTintOverride = if (shuffleEnabled) ApplePink else null,
+                        onClick = onToggleShuffle
+                    )
                     TvIconButton(
                         icon = Icons.Filled.SkipPrevious,
                         contentDescription = stringResource(R.string.cd_previous),
@@ -2539,6 +2633,12 @@ private fun NowPlayingScreen(
                         contentDescription = stringResource(R.string.cd_next),
                         onClick = onNext
                     )
+                    TvIconButton(
+                        icon = if (repeatMode == 1) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        contentDescription = stringResource(R.string.cd_repeat),
+                        iconTintOverride = if (repeatMode != 0) ApplePink else null,
+                        onClick = onCycleRepeat
+                    )
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
@@ -2550,16 +2650,25 @@ private fun NowPlayingScreen(
                         primary = false,
                         onClick = onToggleLyrics
                     )
+                    TvIconButton(
+                        icon = Icons.Filled.AllInclusive,
+                        contentDescription = stringResource(R.string.cd_autoplay),
+                        iconTintOverride = if (autoplayEnabled) ApplePink else null,
+                        compact = true,
+                        onClick = onToggleAutoplay
+                    )
                     if (playback.songId.isNotBlank()) {
                         TvIconButton(
                             icon = if (isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
                             contentDescription = stringResource(if (isFavorite) R.string.btn_favorited else R.string.btn_favorite),
                             iconTintOverride = if (isFavorite) ApplePink else null,
+                            compact = true,
                             onClick = onToggleFavorite
                         )
                         TvIconButton(
                             icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                             contentDescription = stringResource(R.string.btn_add_to_playlist),
+                            compact = true,
                             onClick = onAddToPlaylist
                         )
                     }
@@ -2671,16 +2780,28 @@ private fun NowPlayingScreen(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
             ) {
+                TvIconButton(
+                    icon = Icons.Filled.Shuffle,
+                    contentDescription = stringResource(R.string.cd_shuffle),
+                    iconTintOverride = if (shuffleEnabled) ApplePink else null,
+                    compact = true,
+                    onClick = onToggleShuffle
+                )
                 TvIconButton(
                     icon = Icons.Filled.SkipPrevious,
                     contentDescription = stringResource(R.string.cd_previous),
+                    compact = true,
                     onClick = onPrevious
                 )
                 TvIconButton(
                     icon = Icons.Filled.FastRewind,
                     contentDescription = stringResource(R.string.cd_rewind_15),
+                    compact = true,
                     onClick = { onSeekTo((currentTimeSec - 15.0).coerceAtLeast(0.0)) }
                 )
                 TvIconButton(
@@ -2693,26 +2814,46 @@ private fun NowPlayingScreen(
                 TvIconButton(
                     icon = Icons.Filled.FastForward,
                     contentDescription = stringResource(R.string.cd_forward_15),
+                    compact = true,
                     onClick = { onSeekTo(currentTimeSec + 15.0) }
                 )
                 TvIconButton(
                     icon = Icons.Filled.SkipNext,
                     contentDescription = stringResource(R.string.cd_next),
+                    compact = true,
                     onClick = onNext
+                )
+                TvIconButton(
+                    icon = if (repeatMode == 1) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    contentDescription = stringResource(R.string.cd_repeat),
+                    iconTintOverride = if (repeatMode != 0) ApplePink else null,
+                    compact = true,
+                    onClick = onCycleRepeat
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
                 TvActionButton(
                     text = stringResource(R.string.btn_show_lyrics),
                     icon = Icons.Filled.Subtitles,
                     primary = false,
                     onClick = onToggleLyrics
+                )
+                TvActionButton(
+                    text = stringResource(if (autoplayEnabled) R.string.btn_autoplay_on else R.string.btn_autoplay_off),
+                    icon = Icons.Filled.AllInclusive,
+                    iconTintOverride = if (autoplayEnabled) ApplePink else null,
+                    primary = false,
+                    onClick = onToggleAutoplay
                 )
                 if (playback.songId.isNotBlank()) {
                     TvActionButton(
@@ -3024,6 +3165,7 @@ private fun TvIconButton(
     icon: ImageVector,
     contentDescription: String,
     emphasized: Boolean = false,
+    compact: Boolean = false,
     isLoading: Boolean = false,
     iconTintOverride: Color? = null,
     modifier: Modifier = Modifier,
@@ -3035,7 +3177,11 @@ private fun TvIconButton(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "iconBtnScale"
     )
-    val size = if (emphasized) 60.dp else 46.dp
+    val size = when {
+        emphasized -> 56.dp
+        compact -> 40.dp
+        else -> 46.dp
+    }
 
     val bgColor = when {
         focused -> FocusPillWhite
@@ -3083,9 +3229,11 @@ private fun PlaylistPickerOverlay(
     onDismiss: () -> Unit
 ) {
     val firstItemFocusRequester = remember { FocusRequester() }
+    val cancelFocusRequester = remember { FocusRequester() }
     LaunchedEffect(playlists.size) {
         try {
-            firstItemFocusRequester.requestFocus()
+            if (playlists.isNotEmpty()) firstItemFocusRequester.requestFocus()
+            else cancelFocusRequester.requestFocus()
         } catch (_: Exception) {}
     }
 
@@ -3168,6 +3316,12 @@ private fun PlaylistPickerOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(if (idx == 0) Modifier.focusRequester(firstItemFocusRequester) else Modifier)
+                                .focusProperties {
+                                    left = FocusRequester.Cancel
+                                    right = FocusRequester.Cancel
+                                    if (idx == 0) up = cancelFocusRequester
+                                    if (idx == playlists.lastIndex) down = cancelFocusRequester
+                                }
                                 .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
                                 .onFocusChanged { focused = it.isFocused }
                                 .clickable(
@@ -3229,7 +3383,18 @@ private fun PlaylistPickerOverlay(
                 TvActionButton(
                     text = stringResource(R.string.cancel),
                     primary = false,
-                    modifier = if (playlists.isEmpty()) Modifier.focusRequester(firstItemFocusRequester) else Modifier,
+                    modifier = Modifier
+                        .focusRequester(cancelFocusRequester)
+                        .focusProperties {
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                            if (playlists.isNotEmpty()) {
+                                down = firstItemFocusRequester
+                            } else {
+                                up = FocusRequester.Cancel
+                                down = FocusRequester.Cancel
+                            }
+                        },
                     onClick = onDismiss
                 )
             }
@@ -3472,10 +3637,12 @@ private fun LanguagePickerOverlay(
         "zh-TW" to stringResource(R.string.language_zh_tw),
         "en" to stringResource(R.string.language_en)
     )
-    val initialFocusRequester = remember { FocusRequester() }
+    val totalFocusItems = options.size + 1 // options + Cancel button
+    val focusRequesters = remember { List(totalFocusItems) { FocusRequester() } }
+    val selectedIdx = options.indexOfFirst { it.first == selectedTag }.coerceAtLeast(0)
     LaunchedEffect(Unit) {
         try {
-            initialFocusRequester.requestFocus()
+            focusRequesters[selectedIdx].requestFocus()
         } catch (_: Exception) {}
     }
 
@@ -3519,7 +3686,7 @@ private fun LanguagePickerOverlay(
             Spacer(modifier = Modifier.height(18.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                options.forEach { (tag, label) ->
+                options.forEachIndexed { idx, (tag, label) ->
                     val isSelected = tag == selectedTag
                     var focused by remember { mutableStateOf(false) }
                     val scale by animateFloatAsState(
@@ -3539,7 +3706,13 @@ private fun LanguagePickerOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .scale(scale)
-                            .then(if (isSelected) Modifier.focusRequester(initialFocusRequester) else Modifier)
+                            .focusRequester(focusRequesters[idx])
+                            .focusProperties {
+                                up = focusRequesters[(idx - 1 + totalFocusItems) % totalFocusItems]
+                                down = focusRequesters[(idx + 1) % totalFocusItems]
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
                             .onFocusChanged { focused = it.isFocused }
                             .clickable(
@@ -3573,9 +3746,18 @@ private fun LanguagePickerOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
+                val cancelIdx = options.size
                 TvActionButton(
                     text = stringResource(R.string.cancel),
                     primary = false,
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[cancelIdx])
+                        .focusProperties {
+                            up = focusRequesters[(cancelIdx - 1 + totalFocusItems) % totalFocusItems]
+                            down = focusRequesters[0]
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
                     onClick = onDismiss
                 )
             }
@@ -3867,7 +4049,14 @@ private fun QrCodeOverlay(
             TvActionButton(
                 text = stringResource(R.string.close),
                 primary = false,
-                modifier = Modifier.focusRequester(closeFocusRequester),
+                modifier = Modifier
+                    .focusRequester(closeFocusRequester)
+                    .focusProperties {
+                        up = FocusRequester.Cancel
+                        down = FocusRequester.Cancel
+                        left = FocusRequester.Cancel
+                        right = FocusRequester.Cancel
+                    },
                 onClick = onDismiss
             )
         }
@@ -3959,10 +4148,13 @@ private fun TrackSortOverlay(
     onSelectMode: (TrackSortMode) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val initialFocusRequester = remember { FocusRequester() }
+    val modes = TrackSortMode.entries
+    val totalFocusItems = modes.size + 1
+    val focusRequesters = remember { List(totalFocusItems) { FocusRequester() } }
+    val selectedIdx = modes.indexOf(currentMode).coerceAtLeast(0)
     LaunchedEffect(Unit) {
         try {
-            initialFocusRequester.requestFocus()
+            focusRequesters[selectedIdx].requestFocus()
         } catch (_: Exception) {}
     }
 
@@ -4006,7 +4198,7 @@ private fun TrackSortOverlay(
             Spacer(modifier = Modifier.height(16.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TrackSortMode.entries.forEach { mode ->
+                modes.forEachIndexed { idx, mode ->
                     val isSelected = mode == currentMode
                     var focused by remember { mutableStateOf(false) }
                     val scale by animateFloatAsState(
@@ -4026,7 +4218,13 @@ private fun TrackSortOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .scale(scale)
-                            .then(if (isSelected) Modifier.focusRequester(initialFocusRequester) else Modifier)
+                            .focusRequester(focusRequesters[idx])
+                            .focusProperties {
+                                up = focusRequesters[(idx - 1 + totalFocusItems) % totalFocusItems]
+                                down = focusRequesters[(idx + 1) % totalFocusItems]
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
                             .onFocusChanged { focused = it.isFocused }
                             .clickable(
@@ -4060,9 +4258,18 @@ private fun TrackSortOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
+                val cancelIdx = modes.size
                 TvActionButton(
                     text = stringResource(R.string.cancel),
                     primary = false,
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[cancelIdx])
+                        .focusProperties {
+                            up = focusRequesters[(cancelIdx - 1 + totalFocusItems) % totalFocusItems]
+                            down = focusRequesters[0]
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
                     onClick = onDismiss
                 )
             }
@@ -4076,10 +4283,13 @@ private fun PlaylistSortOverlay(
     onSelectMode: (PlaylistSortMode) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val initialFocusRequester = remember { FocusRequester() }
+    val modes = PlaylistSortMode.entries
+    val totalFocusItems = modes.size + 1
+    val focusRequesters = remember { List(totalFocusItems) { FocusRequester() } }
+    val selectedIdx = modes.indexOf(currentMode).coerceAtLeast(0)
     LaunchedEffect(Unit) {
         try {
-            initialFocusRequester.requestFocus()
+            focusRequesters[selectedIdx].requestFocus()
         } catch (_: Exception) {}
     }
 
@@ -4123,7 +4333,7 @@ private fun PlaylistSortOverlay(
             Spacer(modifier = Modifier.height(16.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlaylistSortMode.entries.forEach { mode ->
+                modes.forEachIndexed { idx, mode ->
                     val isSelected = mode == currentMode
                     var focused by remember { mutableStateOf(false) }
                     val scale by animateFloatAsState(
@@ -4143,7 +4353,13 @@ private fun PlaylistSortOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .scale(scale)
-                            .then(if (isSelected) Modifier.focusRequester(initialFocusRequester) else Modifier)
+                            .focusRequester(focusRequesters[idx])
+                            .focusProperties {
+                                up = focusRequesters[(idx - 1 + totalFocusItems) % totalFocusItems]
+                                down = focusRequesters[(idx + 1) % totalFocusItems]
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
                             .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
                             .onFocusChanged { focused = it.isFocused }
                             .clickable(
@@ -4177,9 +4393,18 @@ private fun PlaylistSortOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
+                val cancelIdx = modes.size
                 TvActionButton(
                     text = stringResource(R.string.cancel),
                     primary = false,
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[cancelIdx])
+                        .focusProperties {
+                            up = focusRequesters[(cancelIdx - 1 + totalFocusItems) % totalFocusItems]
+                            down = focusRequesters[0]
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
                     onClick = onDismiss
                 )
             }
