@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private var cursorModeEnabled = false
     private var cursorAutoEnabledForAuth = false
     private var nativeBackHandler: (() -> Boolean)? = null
+    private var fullscreenKeyHandler: ((KeyEvent) -> Boolean)? = null
     private var clearPendingPlayCallback: (() -> Unit)? = null
     private var keepScreenOnJob: Job? = null
 
@@ -106,11 +107,15 @@ class MainActivity : AppCompatActivity() {
             }
             keepScreenOnJob?.cancel()
             keepScreenOnJob = lifecycleScope.launch {
+                var lastKeepScreenOn: Boolean? = null
                 svc.playbackState.collect { state ->
-                    if (state.isPlaying) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (state.isPlaying != lastKeepScreenOn) {
+                        lastKeepScreenOn = state.isPlaying
+                        if (state.isPlaying) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
                     }
                 }
             }
@@ -210,6 +215,7 @@ class MainActivity : AppCompatActivity() {
                 autoplayEnabledFlow = service.autoplayEnabled,
                 authCredentialsFlow = service.authCredentials,
                 apiClient = apiClient,
+                onRegisterFullscreenKeyHandler = { handler -> fullscreenKeyHandler = handler },
                 onPlayItem = { type, id, startIdx ->
                     service.playItem(type, id, startIdx)
                 },
@@ -501,6 +507,13 @@ class MainActivity : AppCompatActivity() {
         if (keyCode == KeyEvent.KEYCODE_BACK && event.isLongPress) {
             showTvMenu()
             return true
+        }
+
+        // Fullscreen visualizer mode direct remote control
+        if (isNativeMode && fullscreenKeyHandler != null && keyCode != KeyEvent.KEYCODE_BACK) {
+            if (fullscreenKeyHandler?.invoke(event) == true) {
+                return true
+            }
         }
 
         // Native Compose Mode: let Compose handle all D-pad / Enter natively

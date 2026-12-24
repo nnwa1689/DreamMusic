@@ -217,4 +217,23 @@
     <string name="cd_autoplay">無限播放（自動接續相似歌曲）</string>
     <string name="toast_autoplay_on">無限播放：開啟（播畢後自動接續相似歌曲）</string>
     <string name="toast_autoplay_off">無限播放：關閉</string>
+
+    <!-- Visualizations (Windows XP WMP Style) -->
+    <string name="btn_visualizer">視覺效果</string>
+    <string name="btn_visualizer_fullscreen">全螢幕</string>
+    <string name="viz_picker_title">音樂視覺效果</string>
+    <string name="viz_picker_subtitle">經典 Windows XP WMP 風格即時動態特效</string>
+    <string name="viz_off">關閉（使用專輯模糊背景）</string>
+    <string name="viz_off_desc">恢復半透明虛化專輯封面背景</string>
+    <string name="viz_fire_storm">Fire Storm 火焰風暴</string>
+    <string name="viz_fire_storm_desc">經典綠→黃→紅漸層頻譜柱與緩降峰值帽</string>
+    <string name="viz_ocean_mist">Ocean Mist 海洋迷霧</string>
+    <string name="viz_ocean_mist_desc">青藍色霓虹多層示波器聲波曲線</string>
+    <string name="viz_alchemy">Alchemy 煉金術</string>
+    <string name="viz_alchemy_desc">六軸對稱旋轉的迷幻霓虹光絲萬花筒</string>
+    <string name="viz_battery">Battery 能量環</string>
+    <string name="viz_battery_desc">隨節拍脈動變形的液態電漿彩虹光環</string>
+    <string name="viz_ambience">Ambience 水波漣漪</string>
+    <string name="viz_ambience_desc">隨鼓點綻放的柔和霓虹水波漣漪</string>
+    <string name="viz_fullscreen_hint">← → 換特效 • ↑ ↓ 換曲 • OK 播放/暫停 • 返回 退出</string>
 </resources>

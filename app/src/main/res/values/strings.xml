@@ -217,4 +217,23 @@
     <string name="cd_autoplay">Autoplay (Infinite Playback)</string>
     <string name="toast_autoplay_on">Autoplay: On (will keep playing similar songs)</string>
     <string name="toast_autoplay_off">Autoplay: Off</string>
+
+    <!-- Visualizations (Windows XP WMP Style) -->
+    <string name="btn_visualizer">Visualizer</string>
+    <string name="btn_visualizer_fullscreen">Fullscreen</string>
+    <string name="viz_picker_title">Audio Visualizer</string>
+    <string name="viz_picker_subtitle">Classic Windows XP WMP-inspired real-time effects</string>
+    <string name="viz_off">Off (Album Backdrop)</string>
+    <string name="viz_off_desc">Use translucent blurred album artwork</string>
+    <string name="viz_fire_storm">Fire Storm</string>
+    <string name="viz_fire_storm_desc">Classic green-yellow-red spectrum bars with peak caps</string>
+    <string name="viz_ocean_mist">Ocean Mist</string>
+    <string name="viz_ocean_mist_desc">Glowing cyan &amp; blue multi-layer oscilloscope waves</string>
+    <string name="viz_alchemy">Alchemy</string>
+    <string name="viz_alchemy_desc">6-axis symmetrical rotating neon kaleidoscope ribbons</string>
+    <string name="viz_battery">Battery</string>
+    <string name="viz_battery_desc">Pulsing liquid-plasma concentric neon rings</string>
+    <string name="viz_ambience">Ambience</string>
+    <string name="viz_ambience_desc">Soft luminous water ripples blooming on the beat</string>
+    <string name="viz_fullscreen_hint">← → Style • ↑ ↓ Track • OK Play/Pause • Back Exit</string>
 </resources>

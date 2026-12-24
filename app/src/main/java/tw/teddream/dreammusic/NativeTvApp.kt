@@ -2,6 +2,7 @@ package tw.teddream.dreammusic
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +55,8 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -89,6 +93,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +110,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
@@ -125,6 +131,11 @@ import coil.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -135,29 +146,61 @@ import java.util.Locale
 
 private val BgDark = Color(0xFF0C0C0E)
 private val ApplePink = Color(0xFFFA243C)
-private val FocusPillWhite = Color(0xF2F5F5F7)
+private val FocusPillWhite = Color(0xF0F5F5F7)
 private val FocusInkDark = Color(0xFF141416)
-private val FrostedPanelDark = Color(0xA61C1C1E)
-private val FrostedItemDark = Color(0x73222226)
+private val FrostedPanelDark = Color(0x5C18181E)
+private val FrostedItemDark = Color(0x481C1C24)
+private val FrostedModalDark = Color(0x78181820)
 private val TextPrimary = Color(0xFFFFFFFF)
-private val TextSecondary = Color(0xFFA8A8B3)
+private val TextSecondary = Color(0xFFB4B4C0)
+
+private val LocalHazeState = compositionLocalOf<HazeState?> { null }
 
 private val GenSenRoundedFont = FontFamily(
-    Font(R.font.gensen_medium, FontWeight.Normal),
-    Font(R.font.gensen_medium, FontWeight.Medium),
-    Font(R.font.gensen_bold, FontWeight.SemiBold),
+    Font(R.font.gensen_regular, FontWeight.Light),
+    Font(R.font.gensen_regular, FontWeight.Normal),
+    Font(R.font.gensen_regular, FontWeight.Medium),
+    Font(R.font.gensen_medium, FontWeight.SemiBold),
     Font(R.font.gensen_bold, FontWeight.Bold)
 )
 
 /**
- * Clean borderless frosted glass surface (no gradients, no white borders).
+ * Lightweight flat translucent surface (zero gradients, zero borders) for buttons & list rows.
+ * For large floating panels (Sidebar, MiniPlayer, Modals), pass realBlur = true to enable GPU Haze blur.
  */
+@Composable
 private fun Modifier.frostedGlass(
     shape: Shape,
-    color: Color
-): Modifier = this
-    .clip(shape)
-    .background(color)
+    color: Color,
+    realBlur: Boolean = false
+): Modifier {
+    val hazeState = if (realBlur) LocalHazeState.current else null
+    return if (hazeState != null && color != FocusPillWhite) {
+        this
+            .clip(shape)
+            .hazeEffect(
+                state = hazeState,
+                style = HazeStyle(
+                    backgroundColor = Color(0xFF141418),
+                    tint = HazeTint(color),
+                    blurRadius = 14.dp,
+                    noiseFactor = 0f
+                )
+            )
+    } else {
+        this
+            .clip(shape)
+            .background(color)
+    }
+}
+
+private data class NavSnapshot(
+    val tab: TvTab,
+    val collection: MediaCardItem? = null,
+    val artist: ArtistItem? = null,
+    val showAllAlbumsGrid: Boolean = false,
+    val showAboutScreen: Boolean = false
+)
 
 enum class PlaylistSortMode(@StringRes val labelRes: Int) {
     DEFAULT(R.string.sort_default),
@@ -193,6 +236,7 @@ fun NativeTvApp(
     autoplayEnabledFlow: StateFlow<Boolean>,
     authCredentialsFlow: StateFlow<AuthCredentials>,
     apiClient: AppleMusicApiClient,
+    onRegisterFullscreenKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
     onPlayItem: (type: String, id: String, startIndex: Int) -> Unit,
     onPlaySongs: (ids: List<String>, startIndex: Int, fallbackType: String, fallbackCollectionId: String, fallbackLibId: String) -> Unit,
     onRegisterClearPending: (() -> Unit) -> Unit,
@@ -226,6 +270,17 @@ fun NativeTvApp(
     var sidebarCollapsed by remember { mutableStateOf(false) }
     var isSidebarFocused by remember { mutableStateOf(false) }
     val sidebarFocusRequester = remember { FocusRequester() }
+    val contentAreaFocusRequester = remember { FocusRequester() }
+    val playlistSortBtnFocusRequester = remember { FocusRequester() }
+    val trackSortBtnFocusRequester = remember { FocusRequester() }
+    val languageRowFocusRequester = remember { FocusRequester() }
+    val nowPlayingPlayFocusRequester = remember { FocusRequester() }
+    val nowPlayingLyricsFocusRequester = remember { FocusRequester() }
+    val nowPlayingVizFocusRequester = remember { FocusRequester() }
+    val nowPlayingFsFocusRequester = remember { FocusRequester() }
+    val nowPlayingAddPlFocusRequester = remember { FocusRequester() }
+    var nowPlayingReturnTarget by remember { mutableStateOf<NavSnapshot?>(null) }
+    var contentFocusRestoreTick by remember { mutableStateOf(0) }
 
     var isLoadingData by remember { mutableStateOf(false) }
     var isResyncing by remember { mutableStateOf(false) }
@@ -273,6 +328,66 @@ fun NativeTvApp(
     var showPlaylistSortOverlay by remember { mutableStateOf(false) }
     var showTrackSortOverlay by remember { mutableStateOf(false) }
     var trackSortMode by remember { mutableStateOf(TrackSortMode.DEFAULT) }
+
+    var visualizerStyle by remember {
+        val saved = prefs.getString("visualizer_style", VisualizerStyle.OFF.name)
+        val parsed = VisualizerStyle.entries.firstOrNull { it.name == saved } ?: VisualizerStyle.OFF
+        mutableStateOf(parsed)
+    }
+    var showVisualizerPicker by remember { mutableStateOf(false) }
+    var fullscreenVisualizer by remember { mutableStateOf(false) }
+
+    fun updateVisualizerStyle(style: VisualizerStyle) {
+        visualizerStyle = style
+        prefs.edit().putString("visualizer_style", style.name).apply()
+        if (style == VisualizerStyle.OFF) {
+            fullscreenVisualizer = false
+        }
+    }
+
+    LaunchedEffect(fullscreenVisualizer, visualizerStyle) {
+        if (fullscreenVisualizer && visualizerStyle != VisualizerStyle.OFF) {
+            onRegisterFullscreenKeyHandler { event ->
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            updateVisualizerStyle(visualizerStyle.nextActive())
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            updateVisualizerStyle(visualizerStyle.prevActive())
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_UP -> {
+                            onPrevious()
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            onNext()
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER -> {
+                            onTogglePlayPause()
+                            true
+                        }
+                        else -> false
+                    }
+                } else {
+                    event.keyCode in setOf(
+                        KeyEvent.KEYCODE_DPAD_LEFT,
+                        KeyEvent.KEYCODE_DPAD_RIGHT,
+                        KeyEvent.KEYCODE_DPAD_UP,
+                        KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER
+                    )
+                }
+            }
+        } else {
+            onRegisterFullscreenKeyHandler(null)
+        }
+    }
 
     fun loadTrackSortModeFor(collectionId: String): TrackSortMode {
         val saved = prefs.getString("track_sort_$collectionId", TrackSortMode.DEFAULT.name)
@@ -552,10 +667,33 @@ fun NativeTvApp(
         }
     }
 
+    fun openNowPlaying(openLyrics: Boolean = false) {
+        val alreadyFullNowPlaying = currentTab == TvTab.NOW_PLAYING &&
+            selectedCollection == null &&
+            selectedArtist == null &&
+            !showAllAlbumsGrid &&
+            !showAboutScreen
+        if (!alreadyFullNowPlaying) {
+            nowPlayingReturnTarget = NavSnapshot(
+                tab = currentTab,
+                collection = selectedCollection,
+                artist = selectedArtist,
+                showAllAlbumsGrid = showAllAlbumsGrid,
+                showAboutScreen = showAboutScreen
+            )
+        }
+        selectedCollection = null
+        selectedArtist = null
+        showAllAlbumsGrid = false
+        showAboutScreen = false
+        if (openLyrics) showLyrics = true
+        currentTab = TvTab.NOW_PLAYING
+    }
+
     fun openCollection(item: MediaCardItem) {
         if (item.type == "station" || item.type == "song") {
             triggerPlayItem(item.type, item.id, 0, item.title)
-            currentTab = TvTab.NOW_PLAYING
+            openNowPlaying(openLyrics = false)
             return
         }
         selectedCollection = item
@@ -613,14 +751,33 @@ fun NativeTvApp(
             pendingPlayLabel = null
             favoriteSongIds = emptySet()
             playlistPickerTrack = null
+            nowPlayingReturnTarget = null
         }
     }
 
-    LaunchedEffect(qrPopupTarget, showTrackSortOverlay, showPlaylistSortOverlay, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused) {
+    LaunchedEffect(contentFocusRestoreTick) {
+        if (contentFocusRestoreTick > 0) {
+            delay(50L)
+            try {
+                contentAreaFocusRequester.requestFocus()
+            } catch (_: Exception) {}
+        }
+    }
+
+    LaunchedEffect(fullscreenVisualizer, showVisualizerPicker, qrPopupTarget, showTrackSortOverlay, showPlaylistSortOverlay, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused, nowPlayingReturnTarget) {
         onRegisterBackHandler {
             when {
+                fullscreenVisualizer -> {
+                    fullscreenVisualizer = false
+                    true
+                }
+                showVisualizerPicker -> {
+                    showVisualizerPicker = false
+                    true
+                }
                 qrPopupTarget != null -> {
                     qrPopupTarget = null
+                    contentFocusRestoreTick++
                     true
                 }
                 showTrackSortOverlay -> {
@@ -641,26 +798,49 @@ fun NativeTvApp(
                 }
                 showAboutScreen -> {
                     showAboutScreen = false
+                    contentFocusRestoreTick++
                     true
                 }
                 selectedCollection != null -> {
                     selectedCollection = null
+                    contentFocusRestoreTick++
                     true
                 }
                 selectedArtist != null -> {
                     selectedArtist = null
+                    contentFocusRestoreTick++
                     true
                 }
                 showAllAlbumsGrid -> {
                     showAllAlbumsGrid = false
+                    contentFocusRestoreTick++
                     true
                 }
                 currentTab == TvTab.NOW_PLAYING && showLyrics -> {
                     showLyrics = false
                     true
                 }
+                currentTab == TvTab.NOW_PLAYING -> {
+                    val target = nowPlayingReturnTarget
+                    if (target != null) {
+                        nowPlayingReturnTarget = null
+                        currentTab = target.tab
+                        selectedCollection = target.collection
+                        selectedArtist = target.artist
+                        showAllAlbumsGrid = target.showAllAlbumsGrid
+                        showAboutScreen = target.showAboutScreen
+                        if (target.collection == null && target.artist == null && !target.showAllAlbumsGrid && !target.showAboutScreen) {
+                            contentFocusRestoreTick++
+                        }
+                    } else {
+                        currentTab = TvTab.HOME
+                        contentFocusRestoreTick++
+                    }
+                    true
+                }
                 currentTab != TvTab.HOME -> {
                     currentTab = TvTab.HOME
+                    contentFocusRestoreTick++
                     true
                 }
                 !isSidebarFocused -> {
@@ -672,18 +852,105 @@ fun NativeTvApp(
         }
     }
 
-    val isNowPlayingFull = currentTab == TvTab.NOW_PLAYING && selectedCollection == null && selectedArtist == null && !showAllAlbumsGrid
+    val isNowPlayingFull = currentTab == TvTab.NOW_PLAYING && selectedCollection == null && selectedArtist == null && !showAllAlbumsGrid && !showAboutScreen
+
+    var prevShowVizPicker by remember { mutableStateOf(false) }
+    LaunchedEffect(showVisualizerPicker, fullscreenVisualizer) {
+        if (prevShowVizPicker && !showVisualizerPicker && !fullscreenVisualizer && isNowPlayingFull) {
+            delay(50L)
+            try { nowPlayingVizFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+        prevShowVizPicker = showVisualizerPicker
+    }
+
+    var prevFullscreenViz by remember { mutableStateOf(false) }
+    LaunchedEffect(fullscreenVisualizer) {
+        if (prevFullscreenViz && !fullscreenVisualizer && isNowPlayingFull) {
+            delay(50L)
+            try {
+                if (visualizerStyle != VisualizerStyle.OFF) {
+                    nowPlayingFsFocusRequester.requestFocus()
+                } else {
+                    nowPlayingPlayFocusRequester.requestFocus()
+                }
+            } catch (_: Exception) {}
+        }
+        prevFullscreenViz = fullscreenVisualizer
+    }
+
+    var prevShowTrackSort by remember { mutableStateOf(false) }
+    LaunchedEffect(showTrackSortOverlay) {
+        if (prevShowTrackSort && !showTrackSortOverlay && selectedCollection != null) {
+            delay(50L)
+            try { trackSortBtnFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+        prevShowTrackSort = showTrackSortOverlay
+    }
+
+    var prevShowPlaylistSort by remember { mutableStateOf(false) }
+    LaunchedEffect(showPlaylistSortOverlay) {
+        if (prevShowPlaylistSort && !showPlaylistSortOverlay && currentTab == TvTab.PLAYLISTS) {
+            delay(50L)
+            try { playlistSortBtnFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+        prevShowPlaylistSort = showPlaylistSortOverlay
+    }
+
+    var prevShowLanguagePicker by remember { mutableStateOf(false) }
+    LaunchedEffect(showLanguagePicker) {
+        if (prevShowLanguagePicker && !showLanguagePicker && currentTab == TvTab.SETTINGS) {
+            delay(50L)
+            try { languageRowFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+        prevShowLanguagePicker = showLanguagePicker
+    }
+
+    var prevPlaylistPickerOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(playlistPickerTrack) {
+        val isOpen = playlistPickerTrack != null
+        if (prevPlaylistPickerOpen && !isOpen) {
+            delay(50L)
+            try {
+                if (isNowPlayingFull) {
+                    nowPlayingAddPlFocusRequester.requestFocus()
+                } else {
+                    contentAreaFocusRequester.requestFocus()
+                }
+            } catch (_: Exception) {}
+        }
+        prevPlaylistPickerOpen = isOpen
+    }
+    val hazeState = remember { HazeState() }
 
     CompositionLocalProvider(
-        LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = GenSenRoundedFont)
+        LocalTextStyle provides LocalTextStyle.current.copy(fontFamily = GenSenRoundedFont),
+        LocalHazeState provides hazeState
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(BgDark)
         ) {
-        // Full-screen translucent 720p album artwork backdrop with smooth blur
-        if (playback.artworkUrl.isNotBlank()) {
+        // Backdrop source layer for real GPU frosted-glass backdrop blur (Haze)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(state = hazeState)
+        ) {
+        // Full-screen background: WMP Visualizer (when enabled on Now Playing) OR 720p blurred album artwork
+        if (isNowPlayingFull && visualizerStyle != VisualizerStyle.OFF && !fullscreenVisualizer) {
+            WmpVisualizerCanvas(
+                style = visualizerStyle,
+                isPlaying = playback.isPlaying,
+                modifier = Modifier.fillMaxSize()
+            )
+            // Soft scrim so metadata, buttons & lyrics remain effortlessly readable
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(if (showLyrics) Color(0x48000000) else Color(0x2E000000))
+            )
+        } else if (playback.artworkUrl.isNotBlank()) {
             val backdropUrl = remember(playback.artworkUrl) {
                 playback.artworkUrl.replace("600x600", "720x720")
             }
@@ -726,6 +993,7 @@ fun NativeTvApp(
                     .background(BgDark)
             )
         }
+        }
 
         Row(modifier = Modifier.fillMaxSize()) {
             // Left Apple TV Collapsible Floating Frosted Sidebar
@@ -737,11 +1005,16 @@ fun NativeTvApp(
                 onSidebarFocusChanged = { hasFocus -> isSidebarFocused = hasFocus },
                 onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
                 onSelectTab = { tab ->
-                    selectedCollection = null
-                    selectedArtist = null
-                    showAllAlbumsGrid = false
-                    showAboutScreen = false
-                    currentTab = tab
+                    if (tab == TvTab.NOW_PLAYING) {
+                        openNowPlaying(openLyrics = false)
+                    } else {
+                        nowPlayingReturnTarget = null
+                        selectedCollection = null
+                        selectedArtist = null
+                        showAllAlbumsGrid = false
+                        showAboutScreen = false
+                        currentTab = tab
+                    }
                 }
             )
 
@@ -755,10 +1028,15 @@ fun NativeTvApp(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .focusRequester(contentAreaFocusRequester)
+                        .focusGroup()
                 ) {
                     if (showAboutScreen) {
                         AboutScreen(
-                            onBack = { showAboutScreen = false },
+                            onBack = {
+                                showAboutScreen = false
+                                contentFocusRestoreTick++
+                            },
                             onShowQrCode = { title, url -> qrPopupTarget = title to url }
                         )
                     } else if (!creds.isAuthorized && currentTab != TvTab.SETTINGS) {
@@ -795,7 +1073,10 @@ fun NativeTvApp(
                             tracks = displayedTracks,
                             isLoading = isLoadingTracks,
                             loadingTrackId = pendingPlayId,
-                            onBack = { selectedCollection = null },
+                            onBack = {
+                                selectedCollection = null
+                                contentFocusRestoreTick++
+                            },
                             onPlayAll = {
                                 if (activeCol.type == "playlist" && trackSortMode != TrackSortMode.DEFAULT && displayedTracks.isNotEmpty()) {
                                     val ids = displayedTracks.map { it.playId }
@@ -850,6 +1131,7 @@ fun NativeTvApp(
                                 { togglePinPlaylist(activeCol.id) }
                             } else null,
                             trackSortMode = if (activeCol.type == "playlist") trackSortMode else null,
+                            sortButtonFocusRequester = trackSortBtnFocusRequester,
                             onOpenTrackSort = if (activeCol.type == "playlist") {
                                 { showTrackSortOverlay = true }
                             } else null,
@@ -879,7 +1161,10 @@ fun NativeTvApp(
                             detail = artistDetail,
                             isLoading = isLoadingArtist,
                             loadingTrackId = pendingPlayId,
-                            onBack = { selectedArtist = null },
+                            onBack = {
+                                selectedArtist = null
+                                contentFocusRestoreTick++
+                            },
                             onAlbumClick = ::openCollection,
                             favoriteSongIds = favoriteSongIds,
                             onToggleFavorite = { track -> toggleFavoriteSong(track.playId.ifBlank { track.id }, track.id) },
@@ -894,7 +1179,10 @@ fun NativeTvApp(
                         AllAlbumsGridScreen(
                             albums = libraryAlbums,
                             isLoading = isLoadingData,
-                            onBack = { showAllAlbumsGrid = false },
+                            onBack = {
+                                showAllAlbumsGrid = false
+                                contentFocusRestoreTick++
+                            },
                             onAlbumClick = ::openCollection
                         )
                     } else {
@@ -912,6 +1200,7 @@ fun NativeTvApp(
                                 pinnedPlaylistIds = pinnedPlaylistIds,
                                 sortMode = playlistSortMode,
                                 isLoading = isLoadingData,
+                                sortButtonFocusRequester = playlistSortBtnFocusRequester,
                                 onOpenSortPicker = { showPlaylistSortOverlay = true },
                                 onItemClick = ::openCollection
                             )
@@ -983,6 +1272,18 @@ fun NativeTvApp(
                                 onCycleRepeat = onCycleRepeat,
                                 onToggleShuffle = onToggleShuffle,
                                 onToggleAutoplay = onToggleAutoplay,
+                                visualizerStyle = visualizerStyle,
+                                onOpenVisualizerPicker = { showVisualizerPicker = true },
+                                onEnterFullscreenVisualizer = {
+                                    if (visualizerStyle != VisualizerStyle.OFF) {
+                                        fullscreenVisualizer = true
+                                    }
+                                },
+                                playPauseFocusRequester = nowPlayingPlayFocusRequester,
+                                lyricsBtnFocusRequester = nowPlayingLyricsFocusRequester,
+                                visualizerBtnFocusRequester = nowPlayingVizFocusRequester,
+                                fullscreenBtnFocusRequester = nowPlayingFsFocusRequester,
+                                addToPlaylistFocusRequester = nowPlayingAddPlFocusRequester,
                                 onArtistClick = ::openArtistByName,
                                 onAlbumClick = { albumName -> openAlbumByName(albumName, playback.artist) },
                                 isFavorite = playback.songId.isNotBlank() && favoriteSongIds.contains(playback.songId),
@@ -1017,6 +1318,7 @@ fun NativeTvApp(
                                     }
                                 },
                                 onOpenLanguagePicker = { showLanguagePicker = true },
+                                languageRowFocusRequester = languageRowFocusRequester,
                                 onOpenAbout = { showAboutScreen = true },
                                 onSwitchToWebView = onSwitchToWebView,
                                 onLogout = onLogout,
@@ -1064,17 +1366,10 @@ fun NativeTvApp(
                         onTogglePlayPause = onTogglePlayPause,
                         onNext = onNext,
                         onOpenLyrics = {
-                            selectedCollection = null
-                            selectedArtist = null
-                            showAllAlbumsGrid = false
-                            showLyrics = true
-                            currentTab = TvTab.NOW_PLAYING
+                            openNowPlaying(openLyrics = true)
                         },
                         onOpenNowPlaying = {
-                            selectedCollection = null
-                            selectedArtist = null
-                            showAllAlbumsGrid = false
-                            currentTab = TvTab.NOW_PLAYING
+                            openNowPlaying(openLyrics = false)
                         }
                     )
                 }
@@ -1124,12 +1419,39 @@ fun NativeTvApp(
             )
         }
 
+        if (showVisualizerPicker) {
+            VisualizerPickerOverlay(
+                currentStyle = visualizerStyle,
+                onSelectStyle = { style ->
+                    updateVisualizerStyle(style)
+                    showVisualizerPicker = false
+                },
+                onEnterFullscreen = {
+                    val activeStyle = if (visualizerStyle == VisualizerStyle.OFF) VisualizerStyle.ALCHEMY else visualizerStyle
+                    updateVisualizerStyle(activeStyle)
+                    showVisualizerPicker = false
+                    fullscreenVisualizer = true
+                },
+                onDismiss = { showVisualizerPicker = false }
+            )
+        }
+
+        if (fullscreenVisualizer && visualizerStyle != VisualizerStyle.OFF) {
+            FullscreenVisualizerOverlay(
+                style = visualizerStyle,
+                playback = playback
+            )
+        }
+
         if (qrPopupTarget != null) {
             val (qrTitle, qrUrl) = qrPopupTarget!!
             QrCodeOverlay(
                 title = qrTitle,
                 url = qrUrl,
-                onDismiss = { qrPopupTarget = null }
+                onDismiss = {
+                    qrPopupTarget = null
+                    contentFocusRestoreTick++
+                }
             )
         }
     }
@@ -1169,7 +1491,8 @@ private fun Sidebar(
             .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)
             .frostedGlass(
                 shape = RoundedCornerShape(24.dp),
-                color = FrostedPanelDark
+                color = FrostedPanelDark,
+                realBlur = true
             )
             .padding(horizontal = if (collapsed) 7.dp else 10.dp, vertical = 10.dp),
         horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
@@ -1644,6 +1967,7 @@ private fun PlaylistsGridScreen(
     pinnedPlaylistIds: Set<String> = emptySet(),
     sortMode: PlaylistSortMode = PlaylistSortMode.DEFAULT,
     isLoading: Boolean,
+    sortButtonFocusRequester: FocusRequester = remember { FocusRequester() },
     onOpenSortPicker: () -> Unit = {},
     onItemClick: (MediaCardItem) -> Unit
 ) {
@@ -1669,6 +1993,7 @@ private fun PlaylistsGridScreen(
                 text = stringResource(R.string.btn_sort, stringResource(sortMode.labelRes)),
                 icon = Icons.AutoMirrored.Filled.Sort,
                 primary = false,
+                modifier = Modifier.focusRequester(sortButtonFocusRequester),
                 onClick = onOpenSortPicker
             )
         }
@@ -2060,6 +2385,7 @@ private fun CollectionDetailScreen(
     isPinned: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
     trackSortMode: TrackSortMode? = null,
+    sortButtonFocusRequester: FocusRequester = remember { FocusRequester() },
     onOpenTrackSort: (() -> Unit)? = null,
     favoriteSongIds: Set<String> = emptySet(),
     onToggleFavorite: (TrackItem) -> Unit = {},
@@ -2177,6 +2503,7 @@ private fun CollectionDetailScreen(
                             text = stringResource(R.string.btn_sort, stringResource(trackSortMode.labelRes)),
                             icon = Icons.AutoMirrored.Filled.Sort,
                             primary = false,
+                            modifier = Modifier.focusRequester(sortButtonFocusRequester),
                             onClick = onOpenTrackSort
                         )
                     }
@@ -2350,16 +2677,28 @@ private fun TrackRow(
         val hasActions = onToggleFavorite != null || onAddToPlaylist != null || (onArtistClick != null && track.artist.isNotBlank())
         if (hasActions) {
             var menuExpanded by remember { mutableStateOf(false) }
+            val moreBtnFocusRequester = remember { FocusRequester() }
+            var restoreMoreFocusTick by remember { mutableStateOf(0) }
+            LaunchedEffect(restoreMoreFocusTick) {
+                if (restoreMoreFocusTick > 0) {
+                    delay(50L)
+                    try { moreBtnFocusRequester.requestFocus() } catch (_: Exception) {}
+                }
+            }
             Box {
                 TvIconButton(
                     icon = Icons.Filled.MoreHoriz,
                     contentDescription = stringResource(R.string.cd_track_more),
+                    modifier = Modifier.focusRequester(moreBtnFocusRequester),
                     onClick = { menuExpanded = true }
                 )
                 DropdownMenu(
                     expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    containerColor = Color(0xF21C1C22),
+                    onDismissRequest = {
+                        menuExpanded = false
+                        restoreMoreFocusTick++
+                    },
+                    containerColor = Color(0xBA1C1C22),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(
@@ -2376,6 +2715,7 @@ private fun TrackRow(
                                 onClick = {
                                     menuExpanded = false
                                     onToggleFavorite()
+                                    restoreMoreFocusTick++
                                 }
                             )
                         }
@@ -2517,6 +2857,14 @@ private fun NowPlayingScreen(
     onCycleRepeat: () -> Unit = {},
     onToggleShuffle: () -> Unit = {},
     onToggleAutoplay: () -> Unit = {},
+    visualizerStyle: VisualizerStyle = VisualizerStyle.OFF,
+    onOpenVisualizerPicker: () -> Unit = {},
+    onEnterFullscreenVisualizer: () -> Unit = {},
+    playPauseFocusRequester: FocusRequester = remember { FocusRequester() },
+    lyricsBtnFocusRequester: FocusRequester = remember { FocusRequester() },
+    visualizerBtnFocusRequester: FocusRequester = remember { FocusRequester() },
+    fullscreenBtnFocusRequester: FocusRequester = remember { FocusRequester() },
+    addToPlaylistFocusRequester: FocusRequester = remember { FocusRequester() },
     onArtistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit = {},
     isFavorite: Boolean = false,
@@ -2527,6 +2875,20 @@ private fun NowPlayingScreen(
     val progress = if (playback.durationSec > 0) {
         (currentTimeSec / playback.durationSec).toFloat().coerceIn(0f, 1f)
     } else 0f
+
+    var hasEnteredNowPlaying by remember { mutableStateOf(false) }
+    LaunchedEffect(showLyrics) {
+        delay(50L)
+        try {
+            if (!hasEnteredNowPlaying) {
+                hasEnteredNowPlaying = true
+                if (showLyrics) lyricsBtnFocusRequester.requestFocus()
+                else playPauseFocusRequester.requestFocus()
+            } else {
+                lyricsBtnFocusRequester.requestFocus()
+            }
+        } catch (_: Exception) {}
+    }
 
     if (showLyrics) {
         Row(
@@ -2626,6 +2988,7 @@ private fun NowPlayingScreen(
                         contentDescription = stringResource(if (playback.isPlaying) R.string.cd_pause else R.string.cd_play),
                         emphasized = true,
                         isLoading = isBuffering,
+                        modifier = Modifier.focusRequester(playPauseFocusRequester),
                         onClick = onTogglePlayPause
                     )
                     TvIconButton(
@@ -2648,6 +3011,7 @@ private fun NowPlayingScreen(
                     TvActionButton(
                         text = stringResource(R.string.btn_close_lyrics),
                         primary = false,
+                        modifier = Modifier.focusRequester(lyricsBtnFocusRequester),
                         onClick = onToggleLyrics
                     )
                     TvIconButton(
@@ -2669,13 +3033,14 @@ private fun NowPlayingScreen(
                             icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                             contentDescription = stringResource(R.string.btn_add_to_playlist),
                             compact = true,
+                            modifier = Modifier.focusRequester(addToPlaylistFocusRequester),
                             onClick = onAddToPlaylist
                         )
                     }
                 }
             }
 
-            // Right: Borderless, transparent Live Synced Lyrics floating directly over blurred artwork
+            // Right: Borderless, transparent Live Synced Lyrics floating directly over artwork/visualizer
             Box(
                 modifier = Modifier
                     .weight(0.58f)
@@ -2809,6 +3174,7 @@ private fun NowPlayingScreen(
                     contentDescription = stringResource(if (playback.isPlaying) R.string.cd_pause else R.string.cd_play),
                     emphasized = true,
                     isLoading = isBuffering,
+                    modifier = Modifier.focusRequester(playPauseFocusRequester),
                     onClick = onTogglePlayPause
                 )
                 TvIconButton(
@@ -2846,8 +3212,26 @@ private fun NowPlayingScreen(
                     text = stringResource(R.string.btn_show_lyrics),
                     icon = Icons.Filled.Subtitles,
                     primary = false,
+                    modifier = Modifier.focusRequester(lyricsBtnFocusRequester),
                     onClick = onToggleLyrics
                 )
+                TvActionButton(
+                    text = stringResource(R.string.btn_visualizer),
+                    icon = Icons.Filled.GraphicEq,
+                    iconTintOverride = if (visualizerStyle != VisualizerStyle.OFF) ApplePink else null,
+                    primary = false,
+                    modifier = Modifier.focusRequester(visualizerBtnFocusRequester),
+                    onClick = onOpenVisualizerPicker
+                )
+                if (visualizerStyle != VisualizerStyle.OFF) {
+                    TvActionButton(
+                        text = stringResource(R.string.btn_visualizer_fullscreen),
+                        icon = Icons.Filled.Fullscreen,
+                        primary = false,
+                        modifier = Modifier.focusRequester(fullscreenBtnFocusRequester),
+                        onClick = onEnterFullscreenVisualizer
+                    )
+                }
                 TvActionButton(
                     text = stringResource(if (autoplayEnabled) R.string.btn_autoplay_on else R.string.btn_autoplay_off),
                     icon = Icons.Filled.AllInclusive,
@@ -2867,6 +3251,7 @@ private fun NowPlayingScreen(
                         text = stringResource(R.string.btn_add_to_playlist),
                         icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                         primary = false,
+                        modifier = Modifier.focusRequester(addToPlaylistFocusRequester),
                         onClick = onAddToPlaylist
                     )
                 }
@@ -2974,24 +3359,28 @@ private fun LyricsPanel(
 
             val bgColor = when {
                 focused -> FocusPillWhite
-                isActive -> Color.White.copy(alpha = 0.16f)
+                isActive -> Color(0x52181820)
                 else -> Color.Transparent
             }
             val textColor = when {
                 focused -> FocusInkDark
                 isActive -> Color.White
-                else -> Color.White.copy(alpha = 0.48f)
+                else -> Color.White.copy(alpha = 0.56f)
             }
 
             Text(
                 text = line.text,
                 color = textColor,
-                fontSize = if (isActive) 24.sp else 18.sp,
-                fontWeight = if (isActive || focused) FontWeight.Bold else FontWeight.Medium,
-                lineHeight = if (isActive) 34.sp else 26.sp,
+                fontSize = if (isActive) 25.sp else 19.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = if (isActive) 35.sp else 27.sp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .frostedGlass(shape = shape, color = bgColor)
+                    .frostedGlass(
+                        shape = shape,
+                        color = bgColor,
+                        realBlur = isActive && !focused
+                    )
                     .onFocusChanged { focused = it.isFocused }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -3121,8 +3510,8 @@ private fun TvActionButton(
 
     val bgColor = when {
         focused -> FocusPillWhite
-        primary -> ApplePink.copy(alpha = 0.88f)
-        else -> Color.White.copy(alpha = 0.18f)
+        primary -> ApplePink.copy(alpha = 0.82f)
+        else -> Color(0x36FFFFFF)
     }
     val inkColor = if (focused) FocusInkDark else Color.White
 
@@ -3185,8 +3574,8 @@ private fun TvIconButton(
 
     val bgColor = when {
         focused -> FocusPillWhite
-        emphasized -> Color.White.copy(alpha = 0.26f)
-        else -> Color.White.copy(alpha = 0.16f)
+        emphasized -> Color(0x46FFFFFF)
+        else -> Color(0x30FFFFFF)
     }
     val inkColor = if (focused) FocusInkDark else Color.White
 
@@ -3253,7 +3642,8 @@ private fun PlaylistPickerOverlay(
                 .width(520.dp)
                 .frostedGlass(
                     shape = RoundedCornerShape(26.dp),
-                    color = Color(0xE61C1C20)
+                    color = FrostedModalDark,
+                    realBlur = true
                 )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -3417,6 +3807,7 @@ private fun SettingsScreen(
     currentLanguageTag: String,
     onResync: () -> Unit,
     onOpenLanguagePicker: () -> Unit,
+    languageRowFocusRequester: FocusRequester = remember { FocusRequester() },
     onOpenAbout: () -> Unit,
     onSwitchToWebView: () -> Unit,
     onLogout: () -> Unit,
@@ -3472,6 +3863,7 @@ private fun SettingsScreen(
                     title = stringResource(R.string.sidebar_language),
                     subtitle = stringResource(R.string.settings_language_desc, currentLanguageLabel),
                     trailingText = currentLanguageLabel,
+                    modifier = Modifier.focusRequester(languageRowFocusRequester),
                     onClick = onOpenLanguagePicker
                 )
             }
@@ -3522,6 +3914,7 @@ private fun SettingsRowItem(
     trailingText: String? = null,
     isLoading: Boolean = false,
     destructive: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -3549,7 +3942,7 @@ private fun SettingsRowItem(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .scale(scale)
             .frostedGlass(shape = RoundedCornerShape(16.dp), color = bgColor)
@@ -3662,7 +4055,8 @@ private fun LanguagePickerOverlay(
                 .width(460.dp)
                 .frostedGlass(
                     shape = RoundedCornerShape(26.dp),
-                    color = Color(0xE61C1C20)
+                    color = FrostedModalDark,
+                    realBlur = true
                 )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -3696,8 +4090,8 @@ private fun LanguagePickerOverlay(
                     )
                     val rowBg = when {
                         focused -> FocusPillWhite
-                        isSelected -> Color.White.copy(alpha = 0.18f)
-                        else -> Color.White.copy(alpha = 0.08f)
+                        isSelected -> Color.White.copy(alpha = 0.22f)
+                        else -> Color.White.copy(alpha = 0.11f)
                     }
                     val inkColor = if (focused) FocusInkDark else TextPrimary
 
@@ -3997,7 +4391,8 @@ private fun QrCodeOverlay(
                 .width(420.dp)
                 .frostedGlass(
                     shape = RoundedCornerShape(28.dp),
-                    color = Color(0xEB1C1C20)
+                    color = FrostedModalDark,
+                    realBlur = true
                 )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -4143,6 +4538,170 @@ private fun TrackMenuActionRow(
 }
 
 @Composable
+private fun VisualizerPickerOverlay(
+    currentStyle: VisualizerStyle,
+    onSelectStyle: (VisualizerStyle) -> Unit,
+    onEnterFullscreen: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val styles = VisualizerStyle.entries
+    val totalFocusItems = styles.size + 2 // styles + Fullscreen + Cancel
+    val focusRequesters = remember { List(totalFocusItems) { FocusRequester() } }
+    val selectedIdx = styles.indexOf(currentStyle).coerceAtLeast(0)
+    LaunchedEffect(Unit) {
+        try {
+            focusRequesters[selectedIdx].requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(520.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(26.dp),
+                    color = FrostedModalDark,
+                    realBlur = true
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.viz_picker_title),
+                color = TextPrimary,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = stringResource(R.string.viz_picker_subtitle),
+                color = TextSecondary,
+                fontSize = 12.sp
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                styles.forEachIndexed { idx, style ->
+                    val isSelected = style == currentStyle
+                    var focused by remember { mutableStateOf(false) }
+                    val scale by animateFloatAsState(
+                        targetValue = if (focused) 1.02f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "vizOptionScale"
+                    )
+                    val rowBg = when {
+                        focused -> FocusPillWhite
+                        isSelected -> Color.White.copy(alpha = 0.22f)
+                        else -> Color.White.copy(alpha = 0.11f)
+                    }
+                    val inkColor = if (focused) FocusInkDark else TextPrimary
+                    val subColor = if (focused) Color(0xFF44444A) else TextSecondary
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(scale)
+                            .focusRequester(focusRequesters[idx])
+                            .focusProperties {
+                                up = focusRequesters[(idx - 1 + totalFocusItems) % totalFocusItems]
+                                down = focusRequesters[(idx + 1) % totalFocusItems]
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
+                            .frostedGlass(shape = RoundedCornerShape(12.dp), color = rowBg)
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelectStyle(style) }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(style.labelRes),
+                                color = inkColor,
+                                fontSize = 15.sp,
+                                fontWeight = if (focused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(style.descRes),
+                                color = subColor,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = if (focused) FocusInkDark else ApplePink,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
+            ) {
+                val fsIdx = styles.size
+                val cancelIdx = styles.size + 1
+                TvActionButton(
+                    text = stringResource(R.string.btn_visualizer_fullscreen),
+                    icon = Icons.Filled.Fullscreen,
+                    primary = true,
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[fsIdx])
+                        .focusProperties {
+                            up = focusRequesters[styles.lastIndex]
+                            down = focusRequesters[0]
+                            left = FocusRequester.Cancel
+                            right = focusRequesters[cancelIdx]
+                        },
+                    onClick = onEnterFullscreen
+                )
+                TvActionButton(
+                    text = stringResource(R.string.cancel),
+                    primary = false,
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[cancelIdx])
+                        .focusProperties {
+                            up = focusRequesters[styles.lastIndex]
+                            down = focusRequesters[0]
+                            left = focusRequesters[fsIdx]
+                            right = FocusRequester.Cancel
+                        },
+                    onClick = onDismiss
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun TrackSortOverlay(
     currentMode: TrackSortMode,
     onSelectMode: (TrackSortMode) -> Unit,
@@ -4174,7 +4733,8 @@ private fun TrackSortOverlay(
                 .width(460.dp)
                 .frostedGlass(
                     shape = RoundedCornerShape(26.dp),
-                    color = Color(0xE61C1C20)
+                    color = FrostedModalDark,
+                    realBlur = true
                 )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -4208,8 +4768,8 @@ private fun TrackSortOverlay(
                     )
                     val rowBg = when {
                         focused -> FocusPillWhite
-                        isSelected -> Color.White.copy(alpha = 0.18f)
-                        else -> Color.White.copy(alpha = 0.08f)
+                        isSelected -> Color.White.copy(alpha = 0.22f)
+                        else -> Color.White.copy(alpha = 0.11f)
                     }
                     val inkColor = if (focused) FocusInkDark else TextPrimary
 
@@ -4309,7 +4869,8 @@ private fun PlaylistSortOverlay(
                 .width(460.dp)
                 .frostedGlass(
                     shape = RoundedCornerShape(26.dp),
-                    color = Color(0xE61C1C20)
+                    color = FrostedModalDark,
+                    realBlur = true
                 )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -4343,8 +4904,8 @@ private fun PlaylistSortOverlay(
                     )
                     val rowBg = when {
                         focused -> FocusPillWhite
-                        isSelected -> Color.White.copy(alpha = 0.18f)
-                        else -> Color.White.copy(alpha = 0.08f)
+                        isSelected -> Color.White.copy(alpha = 0.22f)
+                        else -> Color.White.copy(alpha = 0.11f)
                     }
                     val inkColor = if (focused) FocusInkDark else TextPrimary
 

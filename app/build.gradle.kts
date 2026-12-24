@@ -11,8 +11,8 @@ android {
         applicationId = "tw.teddream.dreammusic"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50
-        versionName = "2.14.0"
+        versionCode = 53
+        versionName = "2.15.2"
     }
 
     buildTypes {
@@ -52,4 +52,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("dev.chrisbanes.haze:haze:1.5.4")
 }
