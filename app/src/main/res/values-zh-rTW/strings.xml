@@ -236,4 +236,8 @@
     <string name="viz_ambience">Ambience 水波漣漪</string>
     <string name="viz_ambience_desc">隨鼓點綻放的柔和霓虹水波漣漪</string>
     <string name="viz_fullscreen_hint">← → 換特效 • ↑ ↓ 換曲 • OK 播放/暫停 • 返回 退出</string>
+    <string name="viz_capture_explain_title">啟用即時音樂頻譜感應</string>
+    <string name="viz_capture_explain_body">為了讓視覺效果能即時跟著歌曲的真實節拍與頻譜跳動，接下來會彈出 Android 系統的「錄製螢幕／音訊」授權視窗。\n\n• 僅讀取 DreamMusic 本身播放中的音訊波形\n• 不會錄製麥克風、不會儲存音檔，也不會上傳任何資料\n• 一離開視覺效果就會立刻自動停止擷取</string>
+    <string name="viz_capture_explain_continue">繼續並授權</string>
+    <string name="viz_capture_explain_skip">略過（改用歌詞節奏）</string>
 </resources>

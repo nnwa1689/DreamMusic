@@ -1,11 +1,13 @@
 package tw.teddream.dreammusic
 
 import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -21,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
@@ -69,6 +72,60 @@ class MainActivity : AppCompatActivity() {
     private var fullscreenKeyHandler: ((KeyEvent) -> Boolean)? = null
     private var clearPendingPlayCallback: (() -> Unit)? = null
     private var keepScreenOnJob: Job? = null
+    private var mediaProjectionDeclined = false
+    private var mediaProjectionRequestInFlight = false
+
+    private val recordAudioPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchMediaProjectionPrompt()
+        } else {
+            mediaProjectionDeclined = true
+        }
+    }
+
+    private val mediaProjectionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        mediaProjectionRequestInFlight = false
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            playbackService?.startAudioCaptureWithProjection(result.resultCode, data)
+        } else {
+            mediaProjectionDeclined = true
+        }
+    }
+
+    private fun requestLiveAudioCapture() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (AudioVisualizerEngine.isSessionRunning || mediaProjectionRequestInFlight) return
+        mediaProjectionDeclined = false
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            recordAudioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        launchMediaProjectionPrompt()
+    }
+
+    private fun stopLiveAudioCapture() {
+        playbackService?.stopAudioCapture()
+    }
+
+    private fun launchMediaProjectionPrompt() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (AudioVisualizerEngine.isSessionRunning || mediaProjectionRequestInFlight) return
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager ?: return
+        mediaProjectionRequestInFlight = true
+        try {
+            mediaProjectionLauncher.launch(mpm.createScreenCaptureIntent())
+        } catch (_: Exception) {
+            mediaProjectionRequestInFlight = false
+            mediaProjectionDeclined = true
+        }
+    }
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -216,6 +273,8 @@ class MainActivity : AppCompatActivity() {
                 authCredentialsFlow = service.authCredentials,
                 apiClient = apiClient,
                 onRegisterFullscreenKeyHandler = { handler -> fullscreenKeyHandler = handler },
+                onRequestLiveAudioCapture = { requestLiveAudioCapture() },
+                onStopLiveAudioCapture = { stopLiveAudioCapture() },
                 onPlayItem = { type, id, startIdx ->
                     service.playItem(type, id, startIdx)
                 },

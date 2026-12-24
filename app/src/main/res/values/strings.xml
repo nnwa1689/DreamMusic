@@ -236,4 +236,8 @@
     <string name="viz_ambience">Ambience</string>
     <string name="viz_ambience_desc">Soft luminous water ripples blooming on the beat</string>
     <string name="viz_fullscreen_hint">← → Style • ↑ ↓ Track • OK Play/Pause • Back Exit</string>
+    <string name="viz_capture_explain_title">Enable Real-Time Audio Sync</string>
+    <string name="viz_capture_explain_body">Android requires system audio-capture permission (MediaProjection) to read DreamMusic’s live playback waveform for the visualizer.\n\n• Only reads audio played inside DreamMusic\n• Never records microphone, saves files, or uploads data\n• Automatically stops as soon as you exit the visualizer</string>
+    <string name="viz_capture_explain_continue">Continue &amp; Allow</string>
+    <string name="viz_capture_explain_skip">Skip (Use Lyrics Rhythm)</string>
 </resources>

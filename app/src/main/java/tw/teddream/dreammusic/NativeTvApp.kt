@@ -237,6 +237,8 @@ fun NativeTvApp(
     authCredentialsFlow: StateFlow<AuthCredentials>,
     apiClient: AppleMusicApiClient,
     onRegisterFullscreenKeyHandler: (((KeyEvent) -> Boolean)?) -> Unit,
+    onRequestLiveAudioCapture: () -> Unit = {},
+    onStopLiveAudioCapture: () -> Unit = {},
     onPlayItem: (type: String, id: String, startIndex: Int) -> Unit,
     onPlaySongs: (ids: List<String>, startIndex: Int, fallbackType: String, fallbackCollectionId: String, fallbackLibId: String) -> Unit,
     onRegisterClearPending: (() -> Unit) -> Unit,
@@ -336,17 +338,23 @@ fun NativeTvApp(
     }
     var showVisualizerPicker by remember { mutableStateOf(false) }
     var fullscreenVisualizer by remember { mutableStateOf(false) }
+    var showAudioCaptureExplain by remember { mutableStateOf(false) }
+    var audioCaptureDeclined by remember { mutableStateOf(false) }
 
     fun updateVisualizerStyle(style: VisualizerStyle) {
         visualizerStyle = style
         prefs.edit().putString("visualizer_style", style.name).apply()
         if (style == VisualizerStyle.OFF) {
             fullscreenVisualizer = false
+            showAudioCaptureExplain = false
+            onStopLiveAudioCapture()
+        } else {
+            audioCaptureDeclined = false
         }
     }
 
-    LaunchedEffect(fullscreenVisualizer, visualizerStyle) {
-        if (fullscreenVisualizer && visualizerStyle != VisualizerStyle.OFF) {
+    LaunchedEffect(fullscreenVisualizer, visualizerStyle, showAudioCaptureExplain) {
+        if (fullscreenVisualizer && visualizerStyle != VisualizerStyle.OFF && !showAudioCaptureExplain) {
             onRegisterFullscreenKeyHandler { event ->
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     when (event.keyCode) {
@@ -582,10 +590,11 @@ fun NativeTvApp(
         }
     }
 
-    LaunchedEffect(showLyrics, playback.songId, playback.title, playback.artist, creds.isAuthorized) {
+    LaunchedEffect(showLyrics, visualizerStyle, playback.songId, playback.title, playback.artist, creds.isAuthorized) {
         val trackKey = "${playback.songId}|${playback.title}|${playback.artist}"
         val hasTrackInfo = playback.songId.isNotBlank() || playback.title.isNotBlank()
-        if (showLyrics && creds.isAuthorized && hasTrackInfo && trackKey != lyricsTrackKey) {
+        val needLyrics = showLyrics || visualizerStyle != VisualizerStyle.OFF
+        if (needLyrics && creds.isAuthorized && hasTrackInfo && trackKey != lyricsTrackKey) {
             lyricsTrackKey = trackKey
             lyricsLines = emptyList()
             isLoadingLyrics = true
@@ -764,9 +773,14 @@ fun NativeTvApp(
         }
     }
 
-    LaunchedEffect(fullscreenVisualizer, showVisualizerPicker, qrPopupTarget, showTrackSortOverlay, showPlaylistSortOverlay, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused, nowPlayingReturnTarget) {
+    LaunchedEffect(showAudioCaptureExplain, fullscreenVisualizer, showVisualizerPicker, qrPopupTarget, showTrackSortOverlay, showPlaylistSortOverlay, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused, nowPlayingReturnTarget) {
         onRegisterBackHandler {
             when {
+                showAudioCaptureExplain -> {
+                    showAudioCaptureExplain = false
+                    audioCaptureDeclined = true
+                    true
+                }
                 fullscreenVisualizer -> {
                     fullscreenVisualizer = false
                     true
@@ -853,10 +867,39 @@ fun NativeTvApp(
     }
 
     val isNowPlayingFull = currentTab == TvTab.NOW_PLAYING && selectedCollection == null && selectedArtist == null && !showAllAlbumsGrid && !showAboutScreen
+    val isVisualizerVisible = visualizerStyle != VisualizerStyle.OFF && (isNowPlayingFull || fullscreenVisualizer)
+
+    // Automatically stop MediaProjection audio capture the instant the user exits the visualizer,
+    // and show our explanation modal before launching the native system prompt when entering it.
+    LaunchedEffect(isVisualizerVisible, playback.isPlaying, audioCaptureDeclined) {
+        if (!isVisualizerVisible) {
+            showAudioCaptureExplain = false
+            if (AudioVisualizerEngine.isSessionRunning) {
+                onStopLiveAudioCapture()
+            }
+        } else if (
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+            playback.isPlaying &&
+            !AudioVisualizerEngine.isSessionRunning &&
+            !audioCaptureDeclined &&
+            !showAudioCaptureExplain
+        ) {
+            showAudioCaptureExplain = true
+        }
+    }
+
+    var prevShowCaptureExplain by remember { mutableStateOf(false) }
+    LaunchedEffect(showAudioCaptureExplain) {
+        if (prevShowCaptureExplain && !showAudioCaptureExplain && isNowPlayingFull && !fullscreenVisualizer) {
+            delay(50L)
+            try { nowPlayingPlayFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+        prevShowCaptureExplain = showAudioCaptureExplain
+    }
 
     var prevShowVizPicker by remember { mutableStateOf(false) }
-    LaunchedEffect(showVisualizerPicker, fullscreenVisualizer) {
-        if (prevShowVizPicker && !showVisualizerPicker && !fullscreenVisualizer && isNowPlayingFull) {
+    LaunchedEffect(showVisualizerPicker, fullscreenVisualizer, showAudioCaptureExplain) {
+        if (prevShowVizPicker && !showVisualizerPicker && !fullscreenVisualizer && !showAudioCaptureExplain && isNowPlayingFull) {
             delay(50L)
             try { nowPlayingVizFocusRequester.requestFocus() } catch (_: Exception) {}
         }
@@ -942,6 +985,8 @@ fun NativeTvApp(
             WmpVisualizerCanvas(
                 style = visualizerStyle,
                 isPlaying = playback.isPlaying,
+                playbackTimeSecFlow = playbackTimeSecFlow,
+                lyricsLines = lyricsLines,
                 modifier = Modifier.fillMaxSize()
             )
             // Soft scrim so metadata, buttons & lyrics remain effortlessly readable
@@ -1273,6 +1318,7 @@ fun NativeTvApp(
                                 onToggleShuffle = onToggleShuffle,
                                 onToggleAutoplay = onToggleAutoplay,
                                 visualizerStyle = visualizerStyle,
+                                hasModalOpen = showAudioCaptureExplain || showVisualizerPicker || playlistPickerTrack != null,
                                 onOpenVisualizerPicker = { showVisualizerPicker = true },
                                 onEnterFullscreenVisualizer = {
                                     if (visualizerStyle != VisualizerStyle.OFF) {
@@ -1439,7 +1485,22 @@ fun NativeTvApp(
         if (fullscreenVisualizer && visualizerStyle != VisualizerStyle.OFF) {
             FullscreenVisualizerOverlay(
                 style = visualizerStyle,
-                playback = playback
+                playback = playback,
+                playbackTimeSecFlow = playbackTimeSecFlow,
+                lyricsLines = lyricsLines
+            )
+        }
+
+        if (showAudioCaptureExplain) {
+            AudioCaptureExplainOverlay(
+                onContinue = {
+                    showAudioCaptureExplain = false
+                    onRequestLiveAudioCapture()
+                },
+                onSkip = {
+                    showAudioCaptureExplain = false
+                    audioCaptureDeclined = true
+                }
             )
         }
 
@@ -2858,6 +2919,7 @@ private fun NowPlayingScreen(
     onToggleShuffle: () -> Unit = {},
     onToggleAutoplay: () -> Unit = {},
     visualizerStyle: VisualizerStyle = VisualizerStyle.OFF,
+    hasModalOpen: Boolean = false,
     onOpenVisualizerPicker: () -> Unit = {},
     onEnterFullscreenVisualizer: () -> Unit = {},
     playPauseFocusRequester: FocusRequester = remember { FocusRequester() },
@@ -2879,6 +2941,10 @@ private fun NowPlayingScreen(
     var hasEnteredNowPlaying by remember { mutableStateOf(false) }
     LaunchedEffect(showLyrics) {
         delay(50L)
+        if (hasModalOpen) {
+            hasEnteredNowPlaying = true
+            return@LaunchedEffect
+        }
         try {
             if (!hasEnteredNowPlaying) {
                 hasEnteredNowPlaying = true
@@ -4967,6 +5033,115 @@ private fun PlaylistSortOverlay(
                             right = FocusRequester.Cancel
                         },
                     onClick = onDismiss
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioCaptureExplainOverlay(
+    onContinue: () -> Unit,
+    onSkip: () -> Unit
+) {
+    val continueFocusRequester = remember { FocusRequester() }
+    val skipFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        delay(100L)
+        try {
+            continueFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onSkip
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(540.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(26.dp),
+                    color = FrostedModalDark,
+                    realBlur = true
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 28.dp, vertical = 24.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(ApplePink.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.GraphicEq,
+                        contentDescription = null,
+                        tint = ApplePink,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.viz_capture_explain_title),
+                    color = TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = stringResource(R.string.viz_capture_explain_body),
+                color = Color.White.copy(alpha = 0.86f),
+                fontSize = 14.sp,
+                lineHeight = 22.sp
+            )
+            Spacer(modifier = Modifier.height(22.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)
+            ) {
+                TvActionButton(
+                    text = stringResource(R.string.viz_capture_explain_skip),
+                    primary = false,
+                    modifier = Modifier
+                        .focusRequester(skipFocusRequester)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = continueFocusRequester
+                            right = continueFocusRequester
+                        },
+                    onClick = onSkip
+                )
+                TvActionButton(
+                    text = stringResource(R.string.viz_capture_explain_continue),
+                    primary = true,
+                    modifier = Modifier
+                        .focusRequester(continueFocusRequester)
+                        .focusProperties {
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            left = skipFocusRequester
+                            right = skipFocusRequester
+                        },
+                    onClick = onContinue
                 )
             }
         }

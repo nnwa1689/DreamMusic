@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -53,6 +54,7 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -101,29 +103,36 @@ private data class AlchemyTrailFrame(
 )
 
 /**
- * Lightweight 60fps Jetpack Compose Canvas renderer for 5 classic Windows XP
+ * Lightweight ~30fps Jetpack Compose Canvas renderer for 5 classic Windows XP
  * Windows Media Player (WMP 9/10) visualizations.
  *
- * Uses real-time FFT from AudioVisualizerEngine when available, and seamlessly blends
- * with organic multi-band rhythm synthesis if DRM blocks raw PCM capture.
+ * Syncs energy, pulse onsets, cadence speed, and interlude calm states directly to
+ * Apple Music's TTML synced lyrics timeline when available, and gracefully falls back
+ * to organic multi-band rhythm synthesis for instrumental tracks.
  */
 @Composable
 fun WmpVisualizerCanvas(
     style: VisualizerStyle,
     isPlaying: Boolean,
+    playbackTimeSecFlow: StateFlow<Double>,
+    lyricsLines: List<LyricLine> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     if (style == VisualizerStyle.OFF) return
 
+    val latestLyrics by rememberUpdatedState(lyricsLines)
     val barCount = 36
     val smoothedBands = remember { FloatArray(barCount) }
     val peakCaps = remember { FloatArray(barCount) }
     val ripples = remember { mutableListOf<RippleParticle>() }
     val alchemyTrails = remember { ArrayDeque<AlchemyTrailFrame>() }
+    val reusablePath = remember { Path() }
     val stateHolder = remember {
         object {
             var animTime = 0f
+            var colorShift = 0f
             var lastRippleTime = 0f
+            var lastLyricIndex = -1
             var smoothedBass = 0f
             var smoothedMid = 0f
             var smoothedTreble = 0f
@@ -133,6 +142,9 @@ fun WmpVisualizerCanvas(
     var frameTick by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(style, isPlaying) {
+        if (style == VisualizerStyle.ALCHEMY) {
+            alchemyTrails.clear()
+        }
         var lastNanos = 0L
         var lastDrawNanos = 0L
         while (true) {
@@ -145,27 +157,128 @@ fun WmpVisualizerCanvas(
                 val dt = if (lastNanos == 0L) 0.033f else ((now - lastNanos) / 1_000_000_000f).coerceIn(0.008f, 0.06f)
                 lastNanos = now
 
+                val lines = latestLyrics
+                val hasSyncedLyrics = lines.isNotEmpty() && lines.any { it.startTimeSec > 0.0 || it.endTimeSec > 0.0 }
+                val timeSec = playbackTimeSecFlow.value
+
+                var onsetPulse = 0f
+                var vocalPresence = 0.65f
+                var cadence = 0.5f
+                var syllableWave = 0f
+                var lyricLineJustChanged = false
+
+                if (isPlaying && hasSyncedLyrics) {
+                    val activeIdx = lines.indexOfLast { timeSec >= it.startTimeSec - 0.15 }
+                    if (activeIdx != stateHolder.lastLyricIndex && activeIdx >= 0) {
+                        lyricLineJustChanged = true
+                        stateHolder.lastLyricIndex = activeIdx
+                    } else if (activeIdx < 0) {
+                        stateHolder.lastLyricIndex = -1
+                    }
+
+                    if (activeIdx >= 0) {
+                        val line = lines[activeIdx]
+                        val start = line.startTimeSec
+                        val nextStart = lines.getOrNull(activeIdx + 1)?.startTimeSec
+                        val end = when {
+                            line.endTimeSec > start -> line.endTimeSec
+                            nextStart != null && nextStart > start -> min(nextStart, start + 4.5)
+                            else -> start + 4.0
+                        }
+                        val elapsed = (timeSec - start).coerceAtLeast(0.0)
+                        val duration = (end - start).coerceIn(0.4, 8.0)
+                        val charCount = line.text.trim().length.coerceIn(1, 60)
+                        val charsPerSec = charCount / duration
+                        cadence = ((charsPerSec - 1.4) / 6.5).toFloat().coerceIn(0.18f, 1.0f)
+
+                        if (elapsed < 0.70) {
+                            onsetPulse = (1.0 - elapsed / 0.70).pow(2.0).toFloat()
+                        }
+
+                        if (timeSec <= end + 0.15) {
+                            // Actively singing this lyric line
+                            val phrasePos = (elapsed / duration).toFloat().coerceIn(0f, 1f)
+                            val phraseArch = 0.72f + 0.28f * sin(phrasePos * PI).toFloat()
+                            vocalPresence = ((0.48f + 0.52f * cadence) * phraseArch).coerceIn(0.35f, 1.0f)
+                            val sylFreq = 4.2f + cadence * 6.5f
+                            syllableWave = (0.5f + 0.5f * sin((elapsed * sylFreq).toFloat())) * vocalPresence
+                        } else {
+                            // Interlude / instrumental pause between lyric lines
+                            val gapElapsed = (timeSec - end).toFloat().coerceAtLeast(0f)
+                            val decay = (1f - gapElapsed / 1.4f).coerceIn(0f, 1f)
+                            vocalPresence = 0.22f + 0.30f * decay
+                            cadence = 0.22f
+                            syllableWave = 0.12f * (0.5f + 0.5f * sin(stateHolder.animTime * 2.2f))
+                        }
+                    } else {
+                        // Intro before first lyric line
+                        vocalPresence = 0.26f
+                        cadence = 0.25f
+                        syllableWave = 0.14f * (0.5f + 0.5f * sin(stateHolder.animTime * 2.4f))
+                    }
+                }
+
                 if (isPlaying) {
-                    stateHolder.animTime += dt
+                    val speedMul = if (hasSyncedLyrics) {
+                        0.52f + 0.88f * vocalPresence + 0.35f * onsetPulse
+                    } else {
+                        1.0f
+                    }
+                    stateHolder.animTime += dt * speedMul
                 } else {
                     stateHolder.animTime += dt * 0.12f
                 }
 
+                val hasLiveFft = isPlaying && AudioVisualizerEngine.isLiveAudioActive
                 val t = stateHolder.animTime
                 val phase = (t * 2.02f) % 1f
                 val synthBeat = max(0f, 1f - phase * 2.7f).toDouble().pow(2.2).toFloat()
 
-                val targetBass = if (!isPlaying) 0.04f else (0.35f + synthBeat * 0.65f)
-                val targetMid = if (!isPlaying) 0.04f else (0.45f + 0.35f * sin(t * 2.7f))
-                val targetTreble = if (!isPlaying) 0.04f else (0.35f + 0.3f * cos(t * 4.3f))
+                val targetBass = when {
+                    !isPlaying -> 0.04f
+                    hasLiveFft -> AudioVisualizerEngine.liveBass.coerceIn(0.05f, 1f)
+                    hasSyncedLyrics -> (0.16f + 0.44f * vocalPresence + 0.46f * onsetPulse + 0.14f * synthBeat * vocalPresence).coerceIn(0.08f, 1.0f)
+                    else -> 0.35f + synthBeat * 0.65f
+                }
+                val targetMid = when {
+                    !isPlaying -> 0.04f
+                    hasLiveFft -> AudioVisualizerEngine.liveMid.coerceIn(0.05f, 1f)
+                    hasSyncedLyrics -> (0.16f + 0.50f * vocalPresence + 0.34f * syllableWave).coerceIn(0.08f, 1.0f)
+                    else -> 0.45f + 0.35f * sin(t * 2.7f)
+                }
+                val targetTreble = when {
+                    !isPlaying -> 0.04f
+                    hasLiveFft -> AudioVisualizerEngine.liveTreble.coerceIn(0.05f, 1f)
+                    hasSyncedLyrics -> (0.12f + 0.46f * cadence * vocalPresence + 0.32f * onsetPulse).coerceIn(0.06f, 1.0f)
+                    else -> 0.35f + 0.3f * cos(t * 4.3f)
+                }
 
-                stateHolder.smoothedBass += (targetBass - stateHolder.smoothedBass) * 0.22f
-                stateHolder.smoothedMid += (targetMid - stateHolder.smoothedMid) * 0.20f
-                stateHolder.smoothedTreble += (targetTreble - stateHolder.smoothedTreble) * 0.20f
+                stateHolder.smoothedBass += (targetBass - stateHolder.smoothedBass) * (if (hasLiveFft) 0.50f else 0.25f)
+                stateHolder.smoothedMid += (targetMid - stateHolder.smoothedMid) * (if (hasLiveFft) 0.45f else 0.22f)
+                stateHolder.smoothedTreble += (targetTreble - stateHolder.smoothedTreble) * (if (hasLiveFft) 0.45f else 0.22f)
+
+                // Continuous color hue cycling that accelerates on strong bass beats & treble sparkles
+                val colorSpeed = if (isPlaying) {
+                    18f + stateHolder.smoothedBass * 68f + stateHolder.smoothedTreble * 42f
+                } else {
+                    4f
+                }
+                stateHolder.colorShift = (stateHolder.colorShift + dt * colorSpeed) % 360f
 
                 for (i in 0 until barCount) {
                     val target = if (!isPlaying) {
                         0.03f
+                    } else if (hasLiveFft) {
+                        AudioVisualizerEngine.liveBands[i].coerceIn(0.03f, 1f)
+                    } else if (hasSyncedLyrics) {
+                        val norm = i.toFloat() / barCount
+                        val bassPart = (1f - norm) * (0.22f + 0.50f * stateHolder.smoothedBass + 0.38f * onsetPulse)
+                        val midCenter = 1f - kotlin.math.abs(norm - 0.48f) * 1.6f
+                        val midPart = midCenter.coerceAtLeast(0f) * (0.35f * stateHolder.smoothedMid + 0.32f * syllableWave) *
+                            (0.65f + 0.35f * sin(t * (3.2f + cadence * 3.0f) + i * 0.48f))
+                        val highPart = norm * (0.28f * stateHolder.smoothedTreble + 0.22f * onsetPulse) *
+                            (0.6f + 0.4f * cos(t * 6.4f + i * 0.9f))
+                        (bassPart * 0.62f + midPart * 0.72f + highPart * 0.55f + 0.06f * vocalPresence).coerceIn(0.04f, 1f)
                     } else {
                         val norm = i.toFloat() / barCount
                         val bassPart = (1f - norm) * (0.42f + 0.58f * synthBeat)
@@ -173,7 +286,7 @@ fun WmpVisualizerCanvas(
                         val highPart = sin(t * 7.6f + i * 1.1f) * 0.15f * norm
                         (bassPart * 0.64f + 0.32f + midPart * 0.55f + highPart).coerceIn(0.04f, 1f)
                     }
-                    smoothedBands[i] += (target - smoothedBands[i]) * 0.26f
+                    smoothedBands[i] += (target - smoothedBands[i]) * (if (hasLiveFft) 0.45f else 0.28f)
                     if (smoothedBands[i] > peakCaps[i]) {
                         peakCaps[i] = smoothedBands[i]
                     } else {
@@ -181,40 +294,43 @@ fun WmpVisualizerCanvas(
                     }
                 }
 
-                // Update Alchemy ribbon trail ring buffer
+                // Update Alchemy ribbon trail ring buffer (7 trails = lush afterimage at 1/12th GPU cost)
                 if (style == VisualizerStyle.ALCHEMY) {
                     alchemyTrails.addLast(
                         AlchemyTrailFrame(
                             time = t,
                             bass = stateHolder.smoothedBass,
                             mid = stateHolder.smoothedMid,
-                            hueBase = (t * 34f) % 360f
+                            hueBase = stateHolder.colorShift
                         )
                     )
-                    while (alchemyTrails.size > 14) {
+                    while (alchemyTrails.size > 7) {
                         alchemyTrails.removeFirst()
                     }
                 }
 
                 // Update Ambience ripples
                 if (style == VisualizerStyle.AMBIENCE) {
+                    val beatBurst = hasLiveFft && stateHolder.smoothedBass > 0.58f && (t - stateHolder.lastRippleTime > 0.20f)
                     val shouldSpawn = isPlaying && (
-                        (t - stateHolder.lastRippleTime > 0.55f) ||
-                            (stateHolder.smoothedBass > 0.68f && t - stateHolder.lastRippleTime > 0.28f)
+                        beatBurst ||
+                            lyricLineJustChanged ||
+                            (t - stateHolder.lastRippleTime > (if (hasSyncedLyrics) (0.95f - vocalPresence * 0.45f) else 0.55f)) ||
+                            (stateHolder.smoothedBass > 0.65f && t - stateHolder.lastRippleTime > 0.26f)
                         )
-                    if (shouldSpawn && ripples.size < 22) {
+                    if (shouldSpawn && ripples.size < 24) {
                         stateHolder.lastRippleTime = t
                         ripples.add(
                             RippleParticle(
-                                xNorm = 0.16f + Random.nextFloat() * 0.68f,
-                                yNorm = 0.16f + Random.nextFloat() * 0.62f,
-                                radius = 12f,
-                                maxRadius = 150f + Random.nextFloat() * 200f + stateHolder.smoothedBass * 90f,
-                                hue = (t * 32f + Random.nextFloat() * 110f) % 360f
+                                xNorm = 0.14f + Random.nextFloat() * 0.72f,
+                                yNorm = 0.14f + Random.nextFloat() * 0.66f,
+                                radius = 14f,
+                                maxRadius = 180f + Random.nextFloat() * 220f + stateHolder.smoothedBass * 150f + onsetPulse * 55f,
+                                hue = (stateHolder.colorShift + Random.nextFloat() * 95f) % 360f
                             )
                         )
                     }
-                    val speed = if (isPlaying) 145f * dt else 25f * dt
+                    val speed = if (isPlaying) (135f + 95f * stateHolder.smoothedBass + 45f * vocalPresence) * dt else 25f * dt
                     val iter = ripples.iterator()
                     while (iter.hasNext()) {
                         val rp = iter.next()
@@ -233,39 +349,47 @@ fun WmpVisualizerCanvas(
             .fillMaxSize()
             .background(Color(0xFF05050A))
     ) {
-        // Read frameTick so Compose invalidates draw phase at 60fps
+        // Read frameTick so Compose invalidates draw phase
         val unusedTick = frameTick
         if (unusedTick < 0L) return@Canvas
 
         val t = stateHolder.animTime
+        val hueShift = stateHolder.colorShift
         val bass = stateHolder.smoothedBass
         val mid = stateHolder.smoothedMid
 
         when (style) {
-            VisualizerStyle.FIRE_STORM -> drawFireStorm(smoothedBands, peakCaps)
-            VisualizerStyle.OCEAN_MIST -> drawOceanMist(t, bass, mid, smoothedBands, isPlaying)
-            VisualizerStyle.ALCHEMY -> drawAlchemy(alchemyTrails)
-            VisualizerStyle.BATTERY -> drawBattery(t, bass, smoothedBands, isPlaying)
+            VisualizerStyle.FIRE_STORM -> drawFireStorm(smoothedBands, peakCaps, hueShift)
+            VisualizerStyle.OCEAN_MIST -> drawOceanMist(t, hueShift, bass, mid, smoothedBands, isPlaying)
+            VisualizerStyle.ALCHEMY -> drawAlchemy(alchemyTrails, reusablePath)
+            VisualizerStyle.BATTERY -> drawBattery(t, hueShift, bass, smoothedBands, isPlaying)
             VisualizerStyle.AMBIENCE -> drawAmbience(ripples)
             VisualizerStyle.OFF -> Unit
         }
     }
 }
 
-private fun DrawScope.drawFireStorm(bands: FloatArray, peaks: FloatArray) {
+private fun DrawScope.drawFireStorm(bands: FloatArray, peaks: FloatArray, hueShift: Float) {
     val count = bands.size
-    val padX = size.width * 0.05f
-    val baseY = size.height * 0.80f
-    val maxH = size.height * 0.60f
+    val padX = size.width * 0.04f
+    val baseY = size.height * 0.84f
+    val maxH = size.height * 0.72f
     val step = (size.width - padX * 2f) / count
-    val barW = max(6f, step * 0.68f)
+    val barW = max(6f, step * 0.70f)
+
+    // Dynamic beat-shifting neon spectrum gradient (cycles smoothly through fire, sunset, aurora & cyber palettes)
+    val topColor = Color.hsv((352f + hueShift) % 360f, 0.92f, 1.0f)
+    val upperMidColor = Color.hsv((38f + hueShift) % 360f, 0.95f, 1.0f)
+    val lowerMidColor = Color.hsv((128f + hueShift) % 360f, 0.88f, 0.95f)
+    val bottomColor = Color.hsv((186f + hueShift) % 360f, 0.90f, 0.88f)
+    val reflectColor = bottomColor.copy(alpha = 0.22f)
 
     val barBrush = Brush.verticalGradient(
         colorStops = arrayOf(
-            0.00f to Color(0xFFFF2442),
-            0.35f to Color(0xFFFFB800),
-            0.70f to Color(0xFF38E54D),
-            1.00f to Color(0xFF00C896)
+            0.00f to topColor,
+            0.34f to upperMidColor,
+            0.68f to lowerMidColor,
+            1.00f to bottomColor
         ),
         startY = baseY - maxH,
         endY = baseY
@@ -273,7 +397,7 @@ private fun DrawScope.drawFireStorm(bands: FloatArray, peaks: FloatArray) {
 
     for (i in 0 until count) {
         val x = padX + i * step
-        val bh = (bands[i] * maxH).coerceAtLeast(4f)
+        val bh = (bands[i] * maxH).coerceAtLeast(5f)
         drawRoundRect(
             brush = barBrush,
             topLeft = Offset(x, baseY - bh),
@@ -282,7 +406,7 @@ private fun DrawScope.drawFireStorm(bands: FloatArray, peaks: FloatArray) {
         )
 
         // Peak cap
-        val peakY = baseY - (peaks[i] * maxH).coerceAtLeast(4f) - 7f
+        val peakY = baseY - (peaks[i] * maxH).coerceAtLeast(5f) - 7f
         drawRoundRect(
             color = Color.White,
             topLeft = Offset(x, peakY),
@@ -292,7 +416,7 @@ private fun DrawScope.drawFireStorm(bands: FloatArray, peaks: FloatArray) {
 
         // Soft floor reflection
         drawRect(
-            color = Color(0x2238E54D),
+            color = reflectColor,
             topLeft = Offset(x, baseY + 5f),
             size = Size(barW, bh * 0.22f)
         )
@@ -301,6 +425,7 @@ private fun DrawScope.drawFireStorm(bands: FloatArray, peaks: FloatArray) {
 
 private fun DrawScope.drawOceanMist(
     t: Float,
+    hueShift: Float,
     bass: Float,
     mid: Float,
     bands: FloatArray,
@@ -309,20 +434,20 @@ private fun DrawScope.drawOceanMist(
     val cy = size.height * 0.50f
     val w = size.width
     val layers = listOf(
-        Triple(Color(0xE800D2FF), 5.0f, 1.0f),
-        Triple(Color(0xA64B8BFF), 3.6f, 0.72f),
-        Triple(Color(0x7082FFEC), 2.4f, 0.52f),
-        Triple(Color(0x4000A8FF), 8.0f, 0.90f) // outer soft glow pass
+        Triple(Color.hsv((192f + hueShift) % 360f, 0.92f, 1.0f, alpha = 0.92f), 5.4f, 1.15f),
+        Triple(Color.hsv((228f + hueShift) % 360f, 0.86f, 1.0f, alpha = 0.72f), 3.8f, 0.86f),
+        Triple(Color.hsv((160f + hueShift) % 360f, 0.82f, 1.0f, alpha = 0.54f), 2.6f, 0.62f),
+        Triple(Color.hsv((265f + hueShift) % 360f, 0.88f, 1.0f, alpha = 0.34f), 9.0f, 1.05f)
     )
 
     layers.forEachIndexed { idx, (color, strokeW, ampMul) ->
         val path = Path()
         val steps = 72
         val speed = when (idx) {
-            0 -> 3.4f
-            1 -> -2.3f
-            2 -> 4.8f
-            else -> 3.4f
+            0 -> 3.6f
+            1 -> -2.5f
+            2 -> 5.0f
+            else -> 3.6f
         }
         val freq = 0.014f + idx * 0.006f
         for (s in 0..steps) {
@@ -330,10 +455,10 @@ private fun DrawScope.drawOceanMist(
             val x = frac * w
             val env = sin(frac * PI).toFloat()
             val bandIdx = (frac * (bands.size - 1)).toInt().coerceIn(0, bands.lastIndex)
-            val bandBoost = 0.45f + bands[bandIdx] * 1.15f
+            val bandBoost = 0.42f + bands[bandIdx] * 1.55f
             val wave = sin(x * freq + t * speed) * 0.62f +
                 cos(x * freq * 2.05f - t * speed * 0.7f + idx) * 0.38f
-            val baseAmp = if (isPlaying) size.height * 0.20f * (0.55f + bass * 0.85f + mid * 0.25f) else 12f
+            val baseAmp = if (isPlaying) size.height * 0.25f * (0.50f + bass * 1.15f + mid * 0.40f) else 12f
             val y = cy + wave * baseAmp * ampMul * bandBoost * env
             if (s == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
@@ -346,72 +471,88 @@ private fun DrawScope.drawOceanMist(
     }
 }
 
-private fun DrawScope.drawAlchemy(trails: ArrayDeque<AlchemyTrailFrame>) {
+private fun safeHue(h: Float): Float {
+    val mod = ((h % 360f) + 360f) % 360f
+    return if (mod >= 360f || mod.isNaN()) 0f else mod
+}
+
+private fun DrawScope.drawAlchemy(
+    trails: ArrayDeque<AlchemyTrailFrame>,
+    path: Path
+) {
     if (trails.isEmpty()) return
     val cx = size.width / 2f
     val cy = size.height / 2f
-    val maxR = min(size.width, size.height) * 0.46f
+    val maxR = min(size.width, size.height) * 0.48f
     val symmetry = 6
 
-    translate(left = cx, top = cy) {
-        trails.forEachIndexed { frameIdx, frame ->
-            val ageAlpha = ((frameIdx + 1).toFloat() / trails.size).pow(1.6f)
-            val pulse = 0.65f + frame.bass * 0.55f + frame.mid * 0.15f
-            val t = frame.time
+    // Only 7 batched drawPath calls total (zero per-frame Path allocations, zero canvas rotate push/pop)
+    trails.forEachIndexed { frameIdx, frame ->
+        val ageAlpha = ((frameIdx + 1).toFloat() / trails.size).pow(1.45f)
+        val pulse = 0.62f + frame.bass * 0.85f + frame.mid * 0.35f
+        val t = frame.time
 
-            for (s in 0 until symmetry) {
-                val deg = (360f / symmetry) * s + t * 20f
-                rotate(degrees = deg, pivot = Offset.Zero) {
-                    val r1 = maxR * (0.28f + 0.24f * sin(t * 1.7f + s)) * pulse
-                    val r2 = maxR * (0.56f + 0.32f * cos(t * 1.15f)) * pulse
-                    val a1 = sin(t * 2.1f) * 1.1f
-                    val a2 = cos(t * 1.4f) * 1.4f
+        val baseAngle = (t * 0.42f)
+        val r1 = maxR * (0.28f + 0.24f * sin(t * 1.8f)) * pulse
+        val r2 = maxR * (0.58f + 0.32f * cos(t * 1.2f)) * pulse
+        val a1 = sin(t * 2.2f) * 1.15f
+        val a2 = cos(t * 1.5f) * 1.45f
+        val endX0 = cos(t * 0.9f) * maxR * 0.92f * pulse
+        val endY0 = sin(t * 1.3f) * maxR * 0.58f * pulse
+        val c1x0 = cos(a1) * r1
+        val c1y0 = sin(a1) * r1
+        val c2x0 = cos(a2) * r2
+        val c2y0 = sin(a2) * r2
 
-                    val path = Path().apply {
-                        moveTo(0f, 0f)
-                        cubicTo(
-                            cos(a1) * r1, sin(a1) * r1,
-                            cos(a2) * r2, sin(a2) * r2,
-                            cos(t * 0.9f) * maxR * 0.88f * pulse,
-                            sin(t * 1.3f) * maxR * 0.54f * pulse
-                        )
-                    }
-                    val hue = (frame.hueBase + s * 28f) % 360f
-                    drawPath(
-                        path = path,
-                        color = Color.hsv(hue, 0.92f, 1.0f, alpha = ageAlpha * 0.52f),
-                        style = Stroke(width = 2.4f + frame.bass * 2.8f, cap = StrokeCap.Round),
-                        blendMode = BlendMode.Screen
-                    )
-                }
-            }
+        path.reset()
+        for (s in 0 until symmetry) {
+            val theta = baseAngle + (s * (PI.toFloat() * 2f / symmetry))
+            val cs = cos(theta)
+            val sn = sin(theta)
+            path.moveTo(cx, cy)
+            path.cubicTo(
+                cx + c1x0 * cs - c1y0 * sn,
+                cy + c1x0 * sn + c1y0 * cs,
+                cx + c2x0 * cs - c2y0 * sn,
+                cy + c2x0 * sn + c2y0 * cs,
+                cx + endX0 * cs - endY0 * sn,
+                cy + endX0 * sn + endY0 * cs
+            )
         }
+
+        val hue = safeHue(frame.hueBase + frameIdx * 24f)
+        drawPath(
+            path = path,
+            color = Color.hsv(hue, 0.94f, 1.0f, alpha = ageAlpha * 0.72f),
+            style = Stroke(width = 2.8f + frame.bass * 4.0f, cap = StrokeCap.Round)
+        )
     }
 }
 
 private fun DrawScope.drawBattery(
     t: Float,
+    hueShift: Float,
     bass: Float,
     bands: FloatArray,
     isPlaying: Boolean
 ) {
     val cx = size.width / 2f
     val cy = size.height / 2f
-    val baseR = min(size.width, size.height) * 0.20f
+    val baseR = min(size.width, size.height) * 0.22f
     val rings = 5
 
     translate(left = cx, top = cy) {
         for (r in 0 until rings) {
-            val radius = baseR * (0.42f + r * 0.36f) * (if (isPlaying) (0.82f + bass * 0.35f) else 0.72f)
-            val hue = (t * 48f + r * 58f) % 360f
+            val radius = baseR * (0.40f + r * 0.38f) * (if (isPlaying) (0.78f + bass * 0.55f) else 0.72f)
+            val hue = (hueShift + r * 62f) % 360f
             val path = Path()
             val steps = 84
             for (i in 0..steps) {
                 val theta = (i.toFloat() / steps) * (PI * 2.0).toFloat()
                 val bandIdx = (i % bands.size)
-                val bandAmp = if (isPlaying) bands[bandIdx] * 38f else 4f
-                val wobble = sin(theta * (5 + r * 2) + t * (2.4f + r * 0.55f)) * (14f + bass * 26f) +
-                    cos(theta * 3f - t * 1.8f) * 10f + bandAmp
+                val bandAmp = if (isPlaying) bands[bandIdx] * 62f else 4f
+                val wobble = sin(theta * (5 + r * 2) + t * (2.6f + r * 0.60f)) * (16f + bass * 42f) +
+                    cos(theta * 3f - t * 1.9f) * 12f + bandAmp
                 val rad = radius + (if (isPlaying) wobble else wobble * 0.2f)
                 val x = cos(theta) * rad
                 val y = sin(theta) * rad
@@ -420,8 +561,8 @@ private fun DrawScope.drawBattery(
             path.close()
             drawPath(
                 path = path,
-                color = Color.hsv(hue, 0.95f, 1.0f, alpha = 0.78f - r * 0.08f),
-                style = Stroke(width = 3.2f, cap = StrokeCap.Round),
+                color = Color.hsv(hue, 0.96f, 1.0f, alpha = 0.82f - r * 0.08f),
+                style = Stroke(width = 3.5f + bass * 1.8f, cap = StrokeCap.Round),
                 blendMode = BlendMode.Screen
             )
         }
@@ -456,7 +597,9 @@ private fun DrawScope.drawAmbience(ripples: List<RippleParticle>) {
 @Composable
 fun FullscreenVisualizerOverlay(
     style: VisualizerStyle,
-    playback: PlaybackUiState
+    playback: PlaybackUiState,
+    playbackTimeSecFlow: StateFlow<Double>,
+    lyricsLines: List<LyricLine> = emptyList()
 ) {
     val fsHazeState = remember { HazeState() }
     Box(
@@ -467,6 +610,8 @@ fun FullscreenVisualizerOverlay(
         WmpVisualizerCanvas(
             style = style,
             isPlaying = playback.isPlaying,
+            playbackTimeSecFlow = playbackTimeSecFlow,
+            lyricsLines = lyricsLines,
             modifier = Modifier
                 .fillMaxSize()
                 .hazeSource(state = fsHazeState)

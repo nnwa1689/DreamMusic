@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.content.pm.ServiceInfo
+import android.media.projection.MediaProjectionManager
 import android.os.Binder
 import android.os.Build
 import android.os.Handler
@@ -150,6 +151,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         Log.d(TAG, "PlaybackService destroying")
+        AudioVisualizerEngine.stop()
         serviceScope.cancel()
         CookieManager.getInstance().flush()
         releaseWakeLock()
@@ -420,6 +422,36 @@ class PlaybackService : Service() {
         }
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(channel)
+    }
+
+    fun startAudioCaptureWithProjection(resultCode: Int, data: Intent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        try {
+            val notification = buildNotification()
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+            val projection = mpm?.getMediaProjection(resultCode, data)
+            if (projection != null) {
+                AudioVisualizerEngine.startWithProjection(this, projection)
+            } else {
+                Log.w(TAG, "getMediaProjection returned null")
+                startForegroundCompat()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "startAudioCaptureWithProjection failed: ${e.message}", e)
+            startForegroundCompat()
+        }
+    }
+
+    fun stopAudioCapture() {
+        AudioVisualizerEngine.stop()
+        // Downgrade foreground service back to mediaPlayback only so the system recording badge clears immediately
+        startForegroundCompat()
     }
 
     private fun startForegroundCompat() {
