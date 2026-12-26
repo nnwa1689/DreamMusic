@@ -240,4 +240,20 @@
     <string name="viz_capture_explain_body">為了讓視覺效果能即時跟著歌曲的真實節拍與頻譜跳動，接下來會彈出 Android 系統的「錄製螢幕／音訊」授權視窗。\n\n• 僅讀取 DreamMusic 本身播放中的音訊波形\n• 不會錄製麥克風、不會儲存音檔，也不會上傳任何資料\n• 一離開視覺效果就會立刻自動停止擷取</string>
     <string name="viz_capture_explain_continue">繼續並授權</string>
     <string name="viz_capture_explain_skip">略過（改用歌詞節奏）</string>
+    <string name="track_nav_title">前往頁面</string>
+    <string name="track_nav_subtitle">選擇要切換的藝人或專輯頁面</string>
+    <string name="btn_go_to_album">前往專輯頁面</string>
+    <string name="seek_bar_hint">← → 拖曳時間軸 • OK 立即跳轉</string>
+
+    <!-- Sidebar Display Mode -->
+    <string name="settings_sidebar_mode">左側導覽列顯示</string>
+    <string name="settings_sidebar_mode_desc">目前設定：%1$s</string>
+    <string name="sidebar_mode_title">左側導覽列顯示模式</string>
+    <string name="sidebar_mode_subtitle">設定將永久記住，重開 App 後依然生效</string>
+    <string name="sidebar_mode_expanded">永遠顯示（不自動隱藏）</string>
+    <string name="sidebar_mode_expanded_desc">左側導覽列維持完整展開狀態</string>
+    <string name="sidebar_mode_auto_hide">永遠自動隱藏</string>
+    <string name="sidebar_mode_auto_hide_desc">瀏覽內容時自動收合隱藏，游標移回左側時自動展開</string>
+    <string name="sidebar_mode_collapsed">永遠精簡收合</string>
+    <string name="sidebar_mode_collapsed_desc">左側導覽列永遠維持精簡圖示列</string>
 </resources>

@@ -9,10 +9,15 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +66,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MenuOpen
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -110,13 +116,19 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -124,6 +136,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,6 +144,7 @@ import coil.compose.AsyncImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -148,9 +162,9 @@ private val BgDark = Color(0xFF0C0C0E)
 private val ApplePink = Color(0xFFFA243C)
 private val FocusPillWhite = Color(0xF0F5F5F7)
 private val FocusInkDark = Color(0xFF141416)
-private val FrostedPanelDark = Color(0x5C18181E)
-private val FrostedItemDark = Color(0x481C1C24)
-private val FrostedModalDark = Color(0x78181820)
+private val FrostedPanelDark = Color(0x6616161C)
+private val FrostedItemDark = Color(0x521A1A22)
+private val FrostedModalDark = Color(0xEB101014)
 private val TextPrimary = Color(0xFFFFFFFF)
 private val TextSecondary = Color(0xFFB4B4C0)
 
@@ -165,33 +179,39 @@ private val GenSenRoundedFont = FontFamily(
 )
 
 /**
- * Lightweight flat translucent surface (zero gradients, zero borders) for buttons & list rows.
- * For large floating panels (Sidebar, MiniPlayer, Modals), pass realBlur = true to enable GPU Haze blur.
+ * Real GPU frosted-glass backdrop blur (Haze) for EVERY UI component, using 0.25x
+ * downscaled input (1/16th pixels = 16x less GPU work) so buttons, cards, sidebar,
+ * mini-player, active lyrics, and modals all blur smoothly on Android TV GPUs.
+ * Keeps the Modifier chain 100% stable across focus/color changes.
  */
 @Composable
 private fun Modifier.frostedGlass(
     shape: Shape,
     color: Color,
-    realBlur: Boolean = false
+    realBlur: Boolean = true
 ): Modifier {
     val hazeState = if (realBlur) LocalHazeState.current else null
-    return if (hazeState != null && color != FocusPillWhite) {
-        this
-            .clip(shape)
-            .hazeEffect(
-                state = hazeState,
-                style = HazeStyle(
-                    backgroundColor = Color(0xFF141418),
-                    tint = HazeTint(color),
-                    blurRadius = 14.dp,
-                    noiseFactor = 0f
-                )
-            )
-    } else {
-        this
+    if (hazeState == null) {
+        return this
             .clip(shape)
             .background(color)
     }
+    val shouldBlur = color != Color.Transparent && color != FocusPillWhite
+    return this
+        .clip(shape)
+        .hazeEffect(state = hazeState) {
+            blurEnabled = shouldBlur
+            inputScale = HazeInputScale.Fixed(0.25f)
+            blurRadius = 12.dp
+            noiseFactor = 0f
+            backgroundColor = when (color) {
+                Color.Transparent -> Color.Transparent
+                FocusPillWhite -> FocusPillWhite
+                else -> Color(0xFF121216)
+            }
+            tints = if (shouldBlur) listOf(HazeTint(color)) else emptyList()
+            fallbackTint = HazeTint(color)
+        }
 }
 
 private data class NavSnapshot(
@@ -216,6 +236,15 @@ enum class TrackSortMode(@StringRes val labelRes: Int) {
     TITLE_ASC(R.string.track_sort_title_asc),
     ARTIST_ASC(R.string.track_sort_artist_asc),
     FAVORITES_FIRST(R.string.track_sort_favorites)
+}
+
+enum class SidebarMode(
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val descRes: Int
+) {
+    ALWAYS_EXPANDED(R.string.sidebar_mode_expanded, R.string.sidebar_mode_expanded_desc),
+    AUTO_HIDE(R.string.sidebar_mode_auto_hide, R.string.sidebar_mode_auto_hide_desc),
+    ALWAYS_COLLAPSED(R.string.sidebar_mode_collapsed, R.string.sidebar_mode_collapsed_desc)
 }
 
 enum class TvTab(@StringRes val labelRes: Int, val icon: ImageVector) {
@@ -276,13 +305,16 @@ fun NativeTvApp(
     val playlistSortBtnFocusRequester = remember { FocusRequester() }
     val trackSortBtnFocusRequester = remember { FocusRequester() }
     val languageRowFocusRequester = remember { FocusRequester() }
+    val sidebarModeRowFocusRequester = remember { FocusRequester() }
     val nowPlayingPlayFocusRequester = remember { FocusRequester() }
     val nowPlayingLyricsFocusRequester = remember { FocusRequester() }
     val nowPlayingVizFocusRequester = remember { FocusRequester() }
     val nowPlayingFsFocusRequester = remember { FocusRequester() }
     val nowPlayingAddPlFocusRequester = remember { FocusRequester() }
+    val nowPlayingMetaFocusRequester = remember { FocusRequester() }
     var nowPlayingReturnTarget by remember { mutableStateOf<NavSnapshot?>(null) }
     var contentFocusRestoreTick by remember { mutableStateOf(0) }
+    var showTrackInfoNavOverlay by remember { mutableStateOf(false) }
 
     var isLoadingData by remember { mutableStateOf(false) }
     var isResyncing by remember { mutableStateOf(false) }
@@ -330,6 +362,28 @@ fun NativeTvApp(
     var showPlaylistSortOverlay by remember { mutableStateOf(false) }
     var showTrackSortOverlay by remember { mutableStateOf(false) }
     var trackSortMode by remember { mutableStateOf(TrackSortMode.DEFAULT) }
+    var sidebarMode by remember {
+        val saved = prefs.getString("sidebar_mode", SidebarMode.ALWAYS_EXPANDED.name)
+        val parsed = SidebarMode.entries.firstOrNull { it.name == saved } ?: SidebarMode.ALWAYS_EXPANDED
+        mutableStateOf(parsed)
+    }
+    var showSidebarModePicker by remember { mutableStateOf(false) }
+
+    fun updateSidebarMode(mode: SidebarMode) {
+        sidebarMode = mode
+        prefs.edit().putString("sidebar_mode", mode.name).apply()
+        sidebarCollapsed = when (mode) {
+            SidebarMode.ALWAYS_EXPANDED -> false
+            SidebarMode.ALWAYS_COLLAPSED -> true
+            SidebarMode.AUTO_HIDE -> !isSidebarFocused
+        }
+    }
+
+    val effectiveSidebarCollapsed = when (sidebarMode) {
+        SidebarMode.AUTO_HIDE -> !isSidebarFocused
+        SidebarMode.ALWAYS_COLLAPSED -> true
+        SidebarMode.ALWAYS_EXPANDED -> sidebarCollapsed
+    }
 
     var visualizerStyle by remember {
         val saved = prefs.getString("visualizer_style", VisualizerStyle.OFF.name)
@@ -773,9 +827,17 @@ fun NativeTvApp(
         }
     }
 
-    LaunchedEffect(showAudioCaptureExplain, fullscreenVisualizer, showVisualizerPicker, qrPopupTarget, showTrackSortOverlay, showPlaylistSortOverlay, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused, nowPlayingReturnTarget) {
+    LaunchedEffect(showSidebarModePicker, showTrackInfoNavOverlay, showAudioCaptureExplain, fullscreenVisualizer, showVisualizerPicker, qrPopupTarget, showTrackSortOverlay, showPlaylistSortOverlay, showLanguagePicker, playlistPickerTrack, showAboutScreen, selectedCollection, selectedArtist, showAllAlbumsGrid, currentTab, showLyrics, isSidebarFocused, nowPlayingReturnTarget) {
         onRegisterBackHandler {
             when {
+                showSidebarModePicker -> {
+                    showSidebarModePicker = false
+                    true
+                }
+                showTrackInfoNavOverlay -> {
+                    showTrackInfoNavOverlay = false
+                    true
+                }
                 showAudioCaptureExplain -> {
                     showAudioCaptureExplain = false
                     audioCaptureDeclined = true
@@ -897,6 +959,15 @@ fun NativeTvApp(
         prevShowCaptureExplain = showAudioCaptureExplain
     }
 
+    var prevShowTrackInfoNav by remember { mutableStateOf(false) }
+    LaunchedEffect(showTrackInfoNavOverlay) {
+        if (prevShowTrackInfoNav && !showTrackInfoNavOverlay && isNowPlayingFull && !fullscreenVisualizer) {
+            delay(50L)
+            try { nowPlayingMetaFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+        prevShowTrackInfoNav = showTrackInfoNavOverlay
+    }
+
     var prevShowVizPicker by remember { mutableStateOf(false) }
     LaunchedEffect(showVisualizerPicker, fullscreenVisualizer, showAudioCaptureExplain) {
         if (prevShowVizPicker && !showVisualizerPicker && !fullscreenVisualizer && !showAudioCaptureExplain && isNowPlayingFull) {
@@ -946,6 +1017,15 @@ fun NativeTvApp(
             try { languageRowFocusRequester.requestFocus() } catch (_: Exception) {}
         }
         prevShowLanguagePicker = showLanguagePicker
+    }
+
+    var prevShowSidebarModePicker by remember { mutableStateOf(false) }
+    LaunchedEffect(showSidebarModePicker) {
+        if (prevShowSidebarModePicker && !showSidebarModePicker && currentTab == TvTab.SETTINGS) {
+            delay(50L)
+            try { sidebarModeRowFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+        prevShowSidebarModePicker = showSidebarModePicker
     }
 
     var prevPlaylistPickerOpen by remember { mutableStateOf(false) }
@@ -1045,10 +1125,16 @@ fun NativeTvApp(
             Sidebar(
                 currentTab = currentTab,
                 hasCollectionOpen = selectedCollection != null || selectedArtist != null || showAllAlbumsGrid || showAboutScreen,
-                collapsed = sidebarCollapsed,
+                collapsed = effectiveSidebarCollapsed,
                 sidebarFocusRequester = sidebarFocusRequester,
                 onSidebarFocusChanged = { hasFocus -> isSidebarFocused = hasFocus },
-                onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
+                onToggleCollapse = {
+                    if (effectiveSidebarCollapsed) {
+                        updateSidebarMode(SidebarMode.ALWAYS_EXPANDED)
+                    } else {
+                        updateSidebarMode(SidebarMode.ALWAYS_COLLAPSED)
+                    }
+                },
                 onSelectTab = { tab ->
                     if (tab == TvTab.NOW_PLAYING) {
                         openNowPlaying(openLyrics = false)
@@ -1318,7 +1404,7 @@ fun NativeTvApp(
                                 onToggleShuffle = onToggleShuffle,
                                 onToggleAutoplay = onToggleAutoplay,
                                 visualizerStyle = visualizerStyle,
-                                hasModalOpen = showAudioCaptureExplain || showVisualizerPicker || playlistPickerTrack != null,
+                                hasModalOpen = showTrackInfoNavOverlay || showAudioCaptureExplain || showVisualizerPicker || playlistPickerTrack != null,
                                 onOpenVisualizerPicker = { showVisualizerPicker = true },
                                 onEnterFullscreenVisualizer = {
                                     if (visualizerStyle != VisualizerStyle.OFF) {
@@ -1330,6 +1416,8 @@ fun NativeTvApp(
                                 visualizerBtnFocusRequester = nowPlayingVizFocusRequester,
                                 fullscreenBtnFocusRequester = nowPlayingFsFocusRequester,
                                 addToPlaylistFocusRequester = nowPlayingAddPlFocusRequester,
+                                metaChipFocusRequester = nowPlayingMetaFocusRequester,
+                                onOpenTrackInfoNav = { showTrackInfoNavOverlay = true },
                                 onArtistClick = ::openArtistByName,
                                 onAlbumClick = { albumName -> openAlbumByName(albumName, playback.artist) },
                                 isFavorite = playback.songId.isNotBlank() && favoriteSongIds.contains(playback.songId),
@@ -1365,6 +1453,9 @@ fun NativeTvApp(
                                 },
                                 onOpenLanguagePicker = { showLanguagePicker = true },
                                 languageRowFocusRequester = languageRowFocusRequester,
+                                sidebarMode = sidebarMode,
+                                onOpenSidebarModePicker = { showSidebarModePicker = true },
+                                sidebarModeRowFocusRequester = sidebarModeRowFocusRequester,
                                 onOpenAbout = { showAboutScreen = true },
                                 onSwitchToWebView = onSwitchToWebView,
                                 onLogout = onLogout,
@@ -1465,6 +1556,17 @@ fun NativeTvApp(
             )
         }
 
+        if (showSidebarModePicker) {
+            SidebarModeOverlay(
+                currentMode = sidebarMode,
+                onSelectMode = { mode ->
+                    updateSidebarMode(mode)
+                    showSidebarModePicker = false
+                },
+                onDismiss = { showSidebarModePicker = false }
+            )
+        }
+
         if (showVisualizerPicker) {
             VisualizerPickerOverlay(
                 currentStyle = visualizerStyle,
@@ -1488,6 +1590,22 @@ fun NativeTvApp(
                 playback = playback,
                 playbackTimeSecFlow = playbackTimeSecFlow,
                 lyricsLines = lyricsLines
+            )
+        }
+
+        if (showTrackInfoNavOverlay) {
+            TrackInfoNavOverlay(
+                artist = playback.artist,
+                album = playback.album,
+                onGoToArtist = {
+                    showTrackInfoNavOverlay = false
+                    openArtistByName(playback.artist)
+                },
+                onGoToAlbum = {
+                    showTrackInfoNavOverlay = false
+                    openAlbumByName(playback.album, playback.artist)
+                },
+                onDismiss = { showTrackInfoNavOverlay = false }
             )
         }
 
@@ -1559,6 +1677,7 @@ private fun Sidebar(
         horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
+        CompositionLocalProvider(LocalHazeState provides null) {
         if (!collapsed) {
             // Apple TV style header: circular icon + app name + live clock
             Row(
@@ -1663,6 +1782,7 @@ private fun Sidebar(
                 modifier = Modifier.padding(horizontal = 10.dp)
             )
         }
+        }
     }
 }
 
@@ -1686,6 +1806,7 @@ private fun SidebarItem(
     val bgColor = when {
         focused -> FocusPillWhite
         selected -> Color.White.copy(alpha = 0.14f)
+        collapsed -> Color.White.copy(alpha = 0.08f)
         else -> Color.Transparent
     }
     val iconCircleBg = when {
@@ -1699,34 +1820,12 @@ private fun SidebarItem(
         else -> Color.White.copy(alpha = 0.80f)
     }
 
-    if (collapsed) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = modifier
-                .size(36.dp)
-                .scale(scale)
-                .frostedGlass(shape = CircleShape, color = if (focused || selected) bgColor else Color.White.copy(alpha = 0.08f))
-                .onFocusChanged { focused = it.isFocused }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick
-                )
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = contentColor,
-                modifier = Modifier.size(17.dp)
-            )
-        }
-        return
-    }
-
+    // Single stable focusable Row (never swaps Box <-> Row) so Auto-Hide expand/collapse never drops D-pad focus
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.Start,
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (collapsed) Modifier.size(36.dp) else Modifier.fillMaxWidth())
             .scale(scale)
             .frostedGlass(shape = shape, color = bgColor)
             .onFocusChanged { focused = it.isFocused }
@@ -1735,31 +1834,43 @@ private fun SidebarItem(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .padding(
+                horizontal = if (collapsed) 0.dp else 8.dp,
+                vertical = if (collapsed) 0.dp else 5.dp
+            )
     ) {
-        Box(
-            modifier = Modifier
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(iconCircleBg),
-            contentAlignment = Alignment.Center
-        ) {
+        if (collapsed) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = contentColor,
-                modifier = Modifier.size(15.dp)
+                modifier = Modifier.size(17.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(iconCircleBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = contentColor,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = label,
+                color = contentColor,
+                fontSize = 14.sp,
+                fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = label,
-            color = contentColor,
-            fontSize = 14.sp,
-            fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -2927,6 +3038,8 @@ private fun NowPlayingScreen(
     visualizerBtnFocusRequester: FocusRequester = remember { FocusRequester() },
     fullscreenBtnFocusRequester: FocusRequester = remember { FocusRequester() },
     addToPlaylistFocusRequester: FocusRequester = remember { FocusRequester() },
+    metaChipFocusRequester: FocusRequester = remember { FocusRequester() },
+    onOpenTrackInfoNav: () -> Unit = {},
     onArtistClick: (String) -> Unit,
     onAlbumClick: (String) -> Unit = {},
     isFavorite: Boolean = false,
@@ -2934,9 +3047,6 @@ private fun NowPlayingScreen(
     onAddToPlaylist: () -> Unit = {}
 ) {
     val currentTimeSec by playbackTimeSecFlow.collectAsState()
-    val progress = if (playback.durationSec > 0) {
-        (currentTimeSec / playback.durationSec).toFloat().coerceIn(0f, 1f)
-    } else 0f
 
     var hasEnteredNowPlaying by remember { mutableStateOf(false) }
     LaunchedEffect(showLyrics) {
@@ -3004,35 +3114,28 @@ private fun NowPlayingScreen(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                if (playback.artist.isNotBlank()) {
-                    ArtistGlassChip(name = playback.artist, onClick = { onArtistClick(playback.artist) })
-                }
-                if (playback.album.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    ArtistGlassChip(
-                        name = playback.album,
-                        icon = Icons.Filled.Album,
-                        onClick = { onAlbumClick(playback.album) }
+                if (playback.artist.isNotBlank() || playback.album.isNotBlank()) {
+                    ArtistAlbumGlassChip(
+                        artist = playback.artist,
+                        album = playback.album,
+                        compact = true,
+                        modifier = Modifier.focusRequester(metaChipFocusRequester),
+                        onClick = {
+                            when {
+                                playback.artist.isNotBlank() && playback.album.isNotBlank() -> onOpenTrackInfoNav()
+                                playback.artist.isNotBlank() -> onArtistClick(playback.artist)
+                                else -> onAlbumClick(playback.album)
+                            }
+                        }
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.25f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                SeekableProgressBar(
+                    currentTimeSec = currentTimeSec,
+                    durationSec = playback.durationSec,
+                    compact = true,
+                    onSeekTo = onSeekTo
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(formatTime(currentTimeSec), color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp)
-                    Text(formatTime(playback.durationSec), color = Color.White.copy(alpha = 0.80f), fontSize = 12.sp)
-                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -3168,8 +3271,20 @@ private fun NowPlayingScreen(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(10.dp))
-            if (playback.artist.isNotBlank()) {
-                ArtistGlassChip(name = playback.artist, onClick = { onArtistClick(playback.artist) })
+            if (playback.artist.isNotBlank() || playback.album.isNotBlank()) {
+                ArtistAlbumGlassChip(
+                    artist = playback.artist,
+                    album = playback.album,
+                    compact = false,
+                    modifier = Modifier.focusRequester(metaChipFocusRequester),
+                    onClick = {
+                        when {
+                            playback.artist.isNotBlank() && playback.album.isNotBlank() -> onOpenTrackInfoNav()
+                            playback.artist.isNotBlank() -> onArtistClick(playback.artist)
+                            else -> onAlbumClick(playback.album)
+                        }
+                    }
+                )
             } else {
                 Text(
                     text = stringResource(R.string.choose_song_hint),
@@ -3178,36 +3293,17 @@ private fun NowPlayingScreen(
                     fontWeight = FontWeight.Medium
                 )
             }
-            if (playback.album.isNotBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                ArtistGlassChip(
-                    name = playback.album,
-                    icon = Icons.Filled.Album,
-                    onClick = { onAlbumClick(playback.album) }
-                )
-            }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            LinearProgressIndicator(
-                progress = { progress },
-                color = Color.White,
-                trackColor = Color.White.copy(alpha = 0.25f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
+            SeekableProgressBar(
+                currentTimeSec = currentTimeSec,
+                durationSec = playback.durationSec,
+                compact = false,
+                onSeekTo = onSeekTo
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(formatTime(currentTimeSec), color = Color.White.copy(alpha = 0.80f), fontSize = 13.sp)
-                Text(formatTime(playback.durationSec), color = Color.White.copy(alpha = 0.80f), fontSize = 13.sp)
-            }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -3327,24 +3423,30 @@ private fun NowPlayingScreen(
 }
 
 @Composable
-private fun ArtistGlassChip(
-    name: String,
-    icon: ImageVector = Icons.Filled.Person,
+private fun ArtistAlbumGlassChip(
+    artist: String,
+    album: String,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1f,
+        targetValue = if (focused) 1.03f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "artistChipScale"
+        label = "artistAlbumChipScale"
     )
     val shape = RoundedCornerShape(20.dp)
-    val bgColor = if (focused) FocusPillWhite else Color.White.copy(alpha = 0.18f)
+    val bgColor = if (focused) FocusPillWhite else Color.White.copy(alpha = 0.16f)
     val inkColor = if (focused) FocusInkDark else Color.White
+    val combinedText = remember(artist, album) {
+        listOf(artist.trim(), album.trim()).filter { it.isNotBlank() }.joinToString("  •  ")
+    }
+    val icon = if (artist.isNotBlank()) Icons.Filled.Person else Icons.Filled.Album
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .scale(scale)
             .frostedGlass(shape = shape, color = bgColor)
             .onFocusChanged { focused = it.isFocused }
@@ -3353,23 +3455,404 @@ private fun ArtistGlassChip(
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = if (compact) 5.dp else 6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = inkColor,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(if (compact) 15.dp else 16.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = name,
+            text = combinedText,
             color = inkColor,
-            fontSize = 16.sp,
+            fontSize = if (compact) 14.sp else 16.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            softWrap = false,
+            modifier = Modifier.basicMarquee(
+                iterations = Int.MAX_VALUE,
+                repeatDelayMillis = 1800,
+                initialDelayMillis = 1200,
+                velocity = 36.dp
+            )
         )
+    }
+}
+
+@Composable
+private fun SeekableProgressBar(
+    currentTimeSec: Double,
+    durationSec: Double,
+    compact: Boolean = false,
+    onSeekTo: (Double) -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    var scrubTimeSec by remember { mutableStateOf<Double?>(null) }
+    var scrubTick by remember { mutableStateOf(0) }
+    var barWidthPx by remember { mutableStateOf(1f) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    // Auto-commit D-pad scrub 450ms after the user stops pressing Left/Right
+    LaunchedEffect(scrubTick) {
+        if (scrubTick > 0 && !isDragging) {
+            delay(450L)
+            val target = scrubTimeSec
+            if (target != null && !isDragging) {
+                scrubTimeSec = null
+                onSeekTo(target)
+            }
+        }
+    }
+
+    // Reset scrub state if track duration changes (e.g. skipped to another song)
+    LaunchedEffect(durationSec) {
+        scrubTimeSec = null
+        isDragging = false
+    }
+
+    val displayedSec = (scrubTimeSec ?: currentTimeSec).coerceIn(0.0, durationSec.coerceAtLeast(0.0))
+    val fraction = if (durationSec > 0.0) (displayedSec / durationSec).toFloat().coerceIn(0f, 1f) else 0f
+    val isActiveScrub = scrubTimeSec != null || isDragging
+    val containerBg = if (focused) Color.White.copy(alpha = 0.14f) else Color.Transparent
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .frostedGlass(shape = RoundedCornerShape(14.dp), color = containerBg)
+            .onFocusChanged { state ->
+                val wasFocused = focused
+                focused = state.isFocused
+                if (wasFocused && !state.isFocused && scrubTimeSec != null && !isDragging) {
+                    val target = scrubTimeSec!!
+                    scrubTimeSec = null
+                    onSeekTo(target)
+                }
+            }
+            .onPreviewKeyEvent { keyEvent ->
+                if (!focused || durationSec <= 0.0) return@onPreviewKeyEvent false
+                val native = keyEvent.nativeKeyEvent
+                if (native.action == KeyEvent.ACTION_DOWN) {
+                    when (native.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            val step = when {
+                                native.repeatCount >= 10 -> 15.0
+                                native.repeatCount >= 4 -> 10.0
+                                else -> 5.0
+                            }
+                            scrubTimeSec = ((scrubTimeSec ?: currentTimeSec) - step).coerceIn(0.0, durationSec)
+                            scrubTick++
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            val step = when {
+                                native.repeatCount >= 10 -> 15.0
+                                native.repeatCount >= 4 -> 10.0
+                                else -> 5.0
+                            }
+                            scrubTimeSec = ((scrubTimeSec ?: currentTimeSec) + step).coerceIn(0.0, durationSec)
+                            scrubTick++
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER -> {
+                            val target = scrubTimeSec
+                            if (target != null) {
+                                scrubTimeSec = null
+                                onSeekTo(target)
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                } else if (native.action == KeyEvent.ACTION_UP) {
+                    native.keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                        native.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                        native.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                        native.keyCode == KeyEvent.KEYCODE_ENTER
+                } else {
+                    false
+                }
+            }
+            .focusable()
+            .padding(horizontal = if (focused) 10.dp else 2.dp, vertical = if (focused) 8.dp else 4.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 18.dp else 22.dp)
+                .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(durationSec) {
+                    if (durationSec <= 0.0) return@pointerInput
+                    detectTapGestures { offset ->
+                        val ratio = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                        scrubTimeSec = null
+                        onSeekTo(durationSec * ratio)
+                    }
+                }
+                .pointerInput(durationSec) {
+                    if (durationSec <= 0.0) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            isDragging = true
+                            val ratio = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                            scrubTimeSec = durationSec * ratio
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val ratio = (change.position.x / barWidthPx).coerceIn(0f, 1f)
+                            scrubTimeSec = durationSec * ratio
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            val target = scrubTimeSec
+                            scrubTimeSec = null
+                            if (target != null) onSeekTo(target)
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            scrubTimeSec = null
+                        }
+                    )
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val trackH = if (focused || isActiveScrub) {
+                    if (compact) 7.dp.toPx() else 8.dp.toPx()
+                } else {
+                    if (compact) 5.dp.toPx() else 6.dp.toPx()
+                }
+                val cy = size.height / 2f
+                val corner = CornerRadius(trackH / 2f, trackH / 2f)
+
+                // Background track
+                drawRoundRect(
+                    color = Color.White.copy(alpha = if (focused) 0.32f else 0.25f),
+                    topLeft = Offset(0f, cy - trackH / 2f),
+                    size = Size(size.width, trackH),
+                    cornerRadius = corner
+                )
+                // Active filled track
+                val fillW = (size.width * fraction).coerceIn(0f, size.width)
+                if (fillW > 0f) {
+                    drawRoundRect(
+                        color = if (isActiveScrub) ApplePink else Color.White,
+                        topLeft = Offset(0f, cy - trackH / 2f),
+                        size = Size(fillW, trackH),
+                        cornerRadius = corner
+                    )
+                }
+                // Glowing thumb when focused or scrubbing
+                if (focused || isActiveScrub) {
+                    val thumbR = if (compact) 7.dp.toPx() else 8.dp.toPx()
+                    val thumbX = fillW.coerceIn(thumbR, (size.width - thumbR).coerceAtLeast(thumbR))
+                    drawCircle(
+                        color = Color.White,
+                        radius = thumbR,
+                        center = Offset(thumbX, cy)
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = formatTime(displayedSec),
+                color = if (isActiveScrub) ApplePink else if (focused) Color.White else Color.White.copy(alpha = 0.85f),
+                fontSize = if (compact) 12.sp else 13.sp,
+                fontWeight = if (focused || isActiveScrub) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
+                softWrap = false
+            )
+            if (focused && durationSec > 0.0) {
+                Text(
+                    text = stringResource(R.string.seek_bar_hint),
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp)
+                )
+            }
+            Text(
+                text = formatTime(durationSec),
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = if (compact) 12.sp else 13.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrackInfoNavOverlay(
+    artist: String,
+    album: String,
+    onGoToArtist: () -> Unit,
+    onGoToAlbum: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val focusRequesters = remember { List(3) { FocusRequester() } }
+    LaunchedEffect(Unit) {
+        delay(80L)
+        try {
+            focusRequesters[0].requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    val options = listOf(
+        Triple(Icons.Filled.Person, stringResource(R.string.btn_go_to_artist), artist) to onGoToArtist,
+        Triple(Icons.Filled.Album, stringResource(R.string.btn_go_to_album), album) to onGoToAlbum
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(480.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(26.dp),
+                    color = FrostedModalDark,
+                    realBlur = true
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 26.dp, vertical = 22.dp)
+        ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
+            Text(
+                text = stringResource(R.string.track_nav_title),
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.track_nav_subtitle),
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                options.forEachIndexed { idx, (triple, action) ->
+                    val (icon, title, subtitle) = triple
+                    var focused by remember { mutableStateOf(false) }
+                    val scale by animateFloatAsState(
+                        targetValue = if (focused) 1.03f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "trackNavScale"
+                    )
+                    val rowBg = if (focused) FocusPillWhite else Color.White.copy(alpha = 0.11f)
+                    val inkColor = if (focused) FocusInkDark else TextPrimary
+                    val subColor = if (focused) Color(0xFF44444A) else TextSecondary
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(scale)
+                            .focusRequester(focusRequesters[idx])
+                            .focusProperties {
+                                up = focusRequesters[(idx - 1 + 3) % 3]
+                                down = focusRequesters[(idx + 1) % 3]
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
+                            .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = action
+                            )
+                            .padding(horizontal = 16.dp, vertical = 13.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (focused) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = inkColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title,
+                                color = inkColor,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = subtitle,
+                                color = subColor,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = subColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TvActionButton(
+                    text = stringResource(R.string.cancel),
+                    primary = false,
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[2])
+                        .focusProperties {
+                            up = focusRequesters[1]
+                            down = focusRequesters[0]
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
+                    onClick = onDismiss
+                )
+            }
+            }
+        }
     }
 }
 
@@ -3482,6 +3965,7 @@ private fun MiniPlayerBar(
             )
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
+        CompositionLocalProvider(LocalHazeState provides null) {
         var infoFocused by remember { mutableStateOf(false) }
         val infoShape = RoundedCornerShape(14.dp)
         Row(
@@ -3554,6 +4038,7 @@ private fun MiniPlayerBar(
             contentDescription = stringResource(R.string.cd_next),
             onClick = onNext
         )
+        }
     }
 }
 
@@ -3718,6 +4203,7 @@ private fun PlaylistPickerOverlay(
                 )
                 .padding(horizontal = 26.dp, vertical = 22.dp)
         ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
             Text(
                 text = stringResource(R.string.playlist_picker_title),
                 color = TextPrimary,
@@ -3854,6 +4340,7 @@ private fun PlaylistPickerOverlay(
                     onClick = onDismiss
                 )
             }
+            }
         }
     }
 }
@@ -3874,6 +4361,9 @@ private fun SettingsScreen(
     onResync: () -> Unit,
     onOpenLanguagePicker: () -> Unit,
     languageRowFocusRequester: FocusRequester = remember { FocusRequester() },
+    sidebarMode: SidebarMode = SidebarMode.ALWAYS_EXPANDED,
+    onOpenSidebarModePicker: () -> Unit = {},
+    sidebarModeRowFocusRequester: FocusRequester = remember { FocusRequester() },
     onOpenAbout: () -> Unit,
     onSwitchToWebView: () -> Unit,
     onLogout: () -> Unit,
@@ -3931,6 +4421,17 @@ private fun SettingsScreen(
                     trailingText = currentLanguageLabel,
                     modifier = Modifier.focusRequester(languageRowFocusRequester),
                     onClick = onOpenLanguagePicker
+                )
+            }
+            item {
+                val sidebarModeLabel = stringResource(sidebarMode.labelRes)
+                SettingsRowItem(
+                    icon = Icons.Filled.MenuOpen,
+                    title = stringResource(R.string.settings_sidebar_mode),
+                    subtitle = stringResource(R.string.settings_sidebar_mode_desc, sidebarModeLabel),
+                    trailingText = sidebarModeLabel,
+                    modifier = Modifier.focusRequester(sidebarModeRowFocusRequester),
+                    onClick = onOpenSidebarModePicker
                 )
             }
             item {
@@ -4131,6 +4632,7 @@ private fun LanguagePickerOverlay(
                 )
                 .padding(horizontal = 26.dp, vertical = 22.dp)
         ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
             Text(
                 text = stringResource(R.string.language_title),
                 color = TextPrimary,
@@ -4220,6 +4722,7 @@ private fun LanguagePickerOverlay(
                         },
                     onClick = onDismiss
                 )
+            }
             }
         }
     }
@@ -4467,6 +4970,7 @@ private fun QrCodeOverlay(
                 )
                 .padding(horizontal = 28.dp, vertical = 24.dp)
         ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
             Text(
                 text = title,
                 color = TextPrimary,
@@ -4520,6 +5024,7 @@ private fun QrCodeOverlay(
                     },
                 onClick = onDismiss
             )
+            }
         }
     }
 }
@@ -4646,6 +5151,7 @@ private fun VisualizerPickerOverlay(
                 )
                 .padding(horizontal = 24.dp, vertical = 20.dp)
         ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
             Text(
                 text = stringResource(R.string.viz_picker_title),
                 color = TextPrimary,
@@ -4763,6 +5269,7 @@ private fun VisualizerPickerOverlay(
                     onClick = onDismiss
                 )
             }
+            }
         }
     }
 }
@@ -4809,6 +5316,7 @@ private fun TrackSortOverlay(
                 )
                 .padding(horizontal = 26.dp, vertical = 22.dp)
         ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
             Text(
                 text = stringResource(R.string.track_sort_title),
                 color = TextPrimary,
@@ -4899,6 +5407,7 @@ private fun TrackSortOverlay(
                     onClick = onDismiss
                 )
             }
+            }
         }
     }
 }
@@ -4945,6 +5454,7 @@ private fun PlaylistSortOverlay(
                 )
                 .padding(horizontal = 26.dp, vertical = 22.dp)
         ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
             Text(
                 text = stringResource(R.string.sort_title),
                 color = TextPrimary,
@@ -5035,6 +5545,7 @@ private fun PlaylistSortOverlay(
                     onClick = onDismiss
                 )
             }
+            }
         }
     }
 }
@@ -5080,6 +5591,7 @@ private fun AudioCaptureExplainOverlay(
                 )
                 .padding(horizontal = 28.dp, vertical = 24.dp)
         ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -5143,6 +5655,158 @@ private fun AudioCaptureExplainOverlay(
                         },
                     onClick = onContinue
                 )
+            }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarModeOverlay(
+    currentMode: SidebarMode,
+    onSelectMode: (SidebarMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val modes = SidebarMode.entries
+    val totalFocusItems = modes.size + 1
+    val focusRequesters = remember { List(totalFocusItems) { FocusRequester() } }
+    val selectedIdx = modes.indexOf(currentMode).coerceAtLeast(0)
+    LaunchedEffect(Unit) {
+        delay(60L)
+        try {
+            focusRequesters[selectedIdx].requestFocus()
+        } catch (_: Exception) {}
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(500.dp)
+                .frostedGlass(
+                    shape = RoundedCornerShape(26.dp),
+                    color = FrostedModalDark,
+                    realBlur = true
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 26.dp, vertical = 22.dp)
+        ) {
+            CompositionLocalProvider(LocalHazeState provides null) {
+            Text(
+                text = stringResource(R.string.sidebar_mode_title),
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.sidebar_mode_subtitle),
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                modes.forEachIndexed { idx, mode ->
+                    val isSelected = mode == currentMode
+                    var focused by remember { mutableStateOf(false) }
+                    val scale by animateFloatAsState(
+                        targetValue = if (focused) 1.02f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "sidebarModeScale"
+                    )
+                    val rowBg = when {
+                        focused -> FocusPillWhite
+                        isSelected -> Color.White.copy(alpha = 0.22f)
+                        else -> Color.White.copy(alpha = 0.11f)
+                    }
+                    val inkColor = if (focused) FocusInkDark else TextPrimary
+                    val subColor = if (focused) Color(0xFF44444A) else TextSecondary
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(scale)
+                            .focusRequester(focusRequesters[idx])
+                            .focusProperties {
+                                up = focusRequesters[(idx - 1 + totalFocusItems) % totalFocusItems]
+                                down = focusRequesters[(idx + 1) % totalFocusItems]
+                                left = FocusRequester.Cancel
+                                right = FocusRequester.Cancel
+                            }
+                            .frostedGlass(shape = RoundedCornerShape(14.dp), color = rowBg)
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelectMode(mode) }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(mode.labelRes),
+                                color = inkColor,
+                                fontSize = 16.sp,
+                                fontWeight = if (focused || isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(mode.descRes),
+                                color = subColor,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = if (focused) FocusInkDark else ApplePink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                val cancelIdx = modes.size
+                TvActionButton(
+                    text = stringResource(R.string.cancel),
+                    primary = false,
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[cancelIdx])
+                        .focusProperties {
+                            up = focusRequesters[(cancelIdx - 1 + totalFocusItems) % totalFocusItems]
+                            down = focusRequesters[0]
+                            left = FocusRequester.Cancel
+                            right = FocusRequester.Cancel
+                        },
+                    onClick = onDismiss
+                )
+            }
             }
         }
     }

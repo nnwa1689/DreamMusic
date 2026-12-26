@@ -413,6 +413,7 @@
     let playRequestSeq = 0;
     let lastPlayRequestAt = 0;
     let reportedEnded = false;
+    let hasEverHadItem = false;
     let desiredRepeatMode = 0; // 0 = off, 1 = one, 2 = all
     let desiredShuffleMode = 0; // 0 = off, 1 = songs
     let desiredAutoplay = false;
@@ -978,7 +979,7 @@
                     } catch (_) {}
                     return;
                 }
-                if (!reportedEnded) {
+                if (!reportedEnded && hasEverHadItem) {
                     reportedEnded = true;
                     lastReportKey = '';
                     if (window.AndroidBridge && typeof window.AndroidBridge.onPlaybackEnded === 'function') {
@@ -989,6 +990,7 @@
             }
 
             if (item) {
+                hasEverHadItem = true;
                 reportedEnded = false;
                 songId = (
                     (item.attributes && item.attributes.playParams && item.attributes.playParams.catalogId) ||

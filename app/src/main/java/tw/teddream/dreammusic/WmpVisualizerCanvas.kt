@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -627,12 +628,14 @@ fun FullscreenVisualizerOverlay(
                 .hazeEffect(
                     state = fsHazeState,
                     style = HazeStyle(
-                        backgroundColor = Color(0xFF141418),
-                        tint = HazeTint(Color(0x5C181820)),
-                        blurRadius = 14.dp,
+                        backgroundColor = Color(0xFF121216),
+                        tint = HazeTint(Color(0x6616161C)),
+                        blurRadius = 12.dp,
                         noiseFactor = 0f
                     )
-                )
+                ) {
+                    inputScale = HazeInputScale.Fixed(0.25f)
+                }
                 .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
             Box(

@@ -112,6 +112,8 @@ class PlaybackService : Service() {
     private var lastNonEmptySongId: String = ""
     private var lastNonEmptyArtist: String = ""
     private var isFetchingAutoplay: Boolean = false
+    private var hasActivePlaybackSession: Boolean = false
+    private var lastSavedTrackKey: String = ""
 
     private val _authCredentials = MutableStateFlow(AuthCredentials())
     val authCredentials: StateFlow<AuthCredentials> = _authCredentials.asStateFlow()
@@ -127,8 +129,35 @@ class PlaybackService : Service() {
         _repeatMode.value = prefs.getInt("repeat_mode", 0).coerceIn(0, 2)
         _shuffleEnabled.value = prefs.getBoolean("shuffle_enabled", false)
         _autoplayEnabled.value = prefs.getBoolean("autoplay_enabled", false)
-        currentTitle = getString(R.string.notification_default_title)
-        currentArtist = getString(R.string.notification_default_artist)
+
+        // Restore last played song so MiniPlayer, Now Playing & backdrop are ready immediately on launch
+        val savedSongId = prefs.getString("last_song_id", "").orEmpty()
+        val savedTitle = prefs.getString("last_song_title", "").orEmpty()
+        val savedArtist = prefs.getString("last_song_artist", "").orEmpty()
+        val savedAlbum = prefs.getString("last_song_album", "").orEmpty()
+        val savedArtwork = prefs.getString("last_song_artwork", "").orEmpty()
+        val savedDuration = prefs.getFloat("last_song_duration", 0f).toDouble()
+        if (savedTitle.isNotBlank()) {
+            currentTitle = savedTitle
+            currentArtist = savedArtist
+            currentAlbum = savedAlbum
+            lastNonEmptySongId = savedSongId
+            lastNonEmptyArtist = savedArtist
+            lastSavedTrackKey = "$savedSongId|$savedTitle|$savedArtwork|${savedDuration.toInt()}"
+            _playbackState.value = PlaybackUiState(
+                songId = savedSongId,
+                title = savedTitle,
+                artist = savedArtist,
+                album = savedAlbum,
+                artworkUrl = savedArtwork,
+                isPlaying = false,
+                currentTimeSec = 0.0,
+                durationSec = savedDuration
+            )
+        } else {
+            currentTitle = getString(R.string.notification_default_title)
+            currentArtist = getString(R.string.notification_default_artist)
+        }
 
         createNotificationChannel()
         initMediaSession()
@@ -238,6 +267,13 @@ class PlaybackService : Service() {
     }
 
     fun playPlayback() {
+        if (!hasActivePlaybackSession) {
+            val restoredId = _playbackState.value.songId
+            if (restoredId.isNotBlank()) {
+                playItem("song", restoredId, 0)
+                return
+            }
+        }
         mainHandler.post {
             webView?.evaluateJavascript("window.__tvBridge && window.__tvBridge.play();", null)
         }
@@ -250,6 +286,13 @@ class PlaybackService : Service() {
     }
 
     fun togglePlayPause() {
+        if (!hasActivePlaybackSession) {
+            val restoredId = _playbackState.value.songId
+            if (restoredId.isNotBlank()) {
+                playItem("song", restoredId, 0)
+                return
+            }
+        }
         mainHandler.post {
             webView?.evaluateJavascript("window.__tvBridge && window.__tvBridge.togglePlayPause();", null)
         }
@@ -268,6 +311,7 @@ class PlaybackService : Service() {
     }
 
     fun playItem(type: String, id: String, startIndex: Int = 0) {
+        hasActivePlaybackSession = true
         val safeType = JSONObject.quote(type)
         val safeId = JSONObject.quote(id)
         mainHandler.post {
@@ -285,6 +329,7 @@ class PlaybackService : Service() {
         fallbackCollectionId: String = "",
         fallbackLibId: String = ""
     ) {
+        hasActivePlaybackSession = true
         val jsonArrayStr = JSONObject.quote(JSONArray(ids).toString())
         val safeType = JSONObject.quote(fallbackType)
         val safeColId = JSONObject.quote(fallbackCollectionId)
@@ -387,6 +432,16 @@ class PlaybackService : Service() {
             currentArtist = getString(R.string.notification_default_artist)
             currentAlbum = ""
             isPlaying = false
+            hasActivePlaybackSession = false
+            lastSavedTrackKey = ""
+            getSharedPreferences("dreammusic_tv_prefs", Context.MODE_PRIVATE).edit()
+                .remove("last_song_id")
+                .remove("last_song_title")
+                .remove("last_song_artist")
+                .remove("last_song_album")
+                .remove("last_song_artwork")
+                .remove("last_song_duration")
+                .apply()
             _playbackState.value = PlaybackUiState()
             _playbackTimeSec.value = 0.0
             _authCredentials.value = AuthCredentials()
@@ -617,6 +672,25 @@ class PlaybackService : Service() {
                     lastNonEmptyArtist = resolvedArtist
                 }
 
+                if (playing) {
+                    hasActivePlaybackSession = true
+                }
+
+                if (resolvedTitle.isNotBlank() && resolvedSongId.isNotBlank()) {
+                    val saveKey = "$resolvedSongId|$resolvedTitle|$resolvedArtwork|${durationSec.toInt()}"
+                    if (saveKey != lastSavedTrackKey) {
+                        lastSavedTrackKey = saveKey
+                        getSharedPreferences("dreammusic_tv_prefs", Context.MODE_PRIVATE).edit()
+                            .putString("last_song_id", resolvedSongId)
+                            .putString("last_song_title", resolvedTitle)
+                            .putString("last_song_artist", resolvedArtist)
+                            .putString("last_song_album", resolvedAlbum)
+                            .putString("last_song_artwork", resolvedArtwork)
+                            .putFloat("last_song_duration", durationSec.toFloat())
+                            .apply()
+                    }
+                }
+
                 if (metaChanged) {
                     _playbackState.value = PlaybackUiState(
                         songId = resolvedSongId,
@@ -676,6 +750,10 @@ class PlaybackService : Service() {
         @JavascriptInterface
         fun onPlaybackEnded() {
             mainHandler.post {
+                // Ignore spurious ended events emitted during MusicKit cold startup before anything played
+                if (!hasActivePlaybackSession) {
+                    return@post
+                }
                 // If Autoplay (infinite playback) is enabled and Repeat is Off, automatically queue related tracks
                 if (_autoplayEnabled.value && _repeatMode.value == 0 && _authCredentials.value.isAuthorized && !isFetchingAutoplay) {
                     isFetchingAutoplay = true

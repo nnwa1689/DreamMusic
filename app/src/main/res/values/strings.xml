@@ -240,4 +240,20 @@
     <string name="viz_capture_explain_body">Android requires system audio-capture permission (MediaProjection) to read DreamMusic’s live playback waveform for the visualizer.\n\n• Only reads audio played inside DreamMusic\n• Never records microphone, saves files, or uploads data\n• Automatically stops as soon as you exit the visualizer</string>
     <string name="viz_capture_explain_continue">Continue &amp; Allow</string>
     <string name="viz_capture_explain_skip">Skip (Use Lyrics Rhythm)</string>
+    <string name="track_nav_title">Open Page</string>
+    <string name="track_nav_subtitle">Choose where to navigate</string>
+    <string name="btn_go_to_album">Go to Album</string>
+    <string name="seek_bar_hint">← → Scrub • OK Seek</string>
+
+    <!-- Sidebar Display Mode -->
+    <string name="settings_sidebar_mode">Sidebar Display</string>
+    <string name="settings_sidebar_mode_desc">Current: %1$s</string>
+    <string name="sidebar_mode_title">Sidebar Display Mode</string>
+    <string name="sidebar_mode_subtitle">Saved permanently across app restarts</string>
+    <string name="sidebar_mode_expanded">Always Show</string>
+    <string name="sidebar_mode_expanded_desc">Keep the left sidebar expanded while browsing</string>
+    <string name="sidebar_mode_auto_hide">Auto-Hide</string>
+    <string name="sidebar_mode_auto_hide_desc">Automatically collapse when browsing, expand when focused</string>
+    <string name="sidebar_mode_collapsed">Always Compact</string>
+    <string name="sidebar_mode_collapsed_desc">Always keep the sidebar collapsed to compact icons</string>
 </resources>
